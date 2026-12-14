@@ -117,6 +117,7 @@ micro-course-video-studio/
 ├── scripts/
 │   ├── setup_models.py          # 一键从 ModelScope 下载离线 F5-TTS 与 Vocos
 │   ├── export_ppt.py            # PPTX -> 1080p PNG 导出器
+│   ├── inspect_video.py         # 4x4 切屏全景图 / 100px 坐标网格 / 成片抽帧验收工具
 │   ├── voice_cloner.py          # 本地 F5-TTS 零样本语音克隆与时间轴对齐
 │   ├── whiteboard_fx.py         # 白板手绘动画、笔尖、荧光笔、46px 字幕与音效引擎
 │   ├── code_renderer.py         # 完整源码自动滚动 + CJK 安全词法高亮

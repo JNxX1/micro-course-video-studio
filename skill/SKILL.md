@@ -7,44 +7,107 @@ description: >-
   using local F5-TTS voice cloning and hand-drawn whiteboard annotations.
 ---
 
-# 全自动白板微课视频生产流水线 (Micro-Course Video Studio)
+# Micro-Course Video Studio · 全自动白板微课生产流水线
 
-本 Skill 为**自包含便携版**，所有核心引擎脚本已内置于 `./scripts/` 目录，换任何电脑或新项目目录均可直接复用。
+本 Skill 为**跨 AI 通用、自包含便携版**（内置完整脚本于 `./scripts/`），任何支持终端与图像查看的 AI Agent 在 Windows 10/11 + NVIDIA GPU 环境下均可零猜测复现。
 
-## 1. 启动前极简素材检查
-开始任何新微课前，先向用户确认以下 4 项输入：
-1. **PPT 课件（`.pptx`）**：确定本节对应的起止页码（含导入页、步骤页、总结页）。
-2. **教材任务文档（`.docx`）**：严格对齐文档里的测试题、提示词原文、代码文件与预期输出图，不擅自改写教材原句。
-3. **8–10 秒人声参考（`.wav`）**：一段清晰无伴奏的讲师干声（一次降噪缓存后可跨课程永久复用；若尚未下载本地语音模型，先运行 `./scripts/setup_models.py --models-dir ./models`）。
-4. **实操路径分流**：
-   - **纯命令行 / Python 代码类**：零录屏。在**独立隔离 Conda 环境**中真实跑通全部代码（不破坏语音合成主环境的 `torch`），采集真实输出与真实目录树，使用 `./scripts/compose_auto.py`。
-   - **需扫码 / 登录的桌面或网页软件类**：请用户提供 2–3 分钟**静音无字幕 1080p/2K 录屏**（允许切屏看文档），先抽 4×4 时间戳全景图精确剔除切屏片段，使用 `./scripts/compose_v2.py`。
+## 1. 环境与输入检查（启动前必做）
+1. **确认 4 项输入**：
+   - **PPT 课件（`.pptx`）**：确定本节对应的起止页码（导入页、步骤页、总结页）。
+   - **任务文档（`.docx` / `.md`）**：严格对齐文档的测试题、提示词原文、代码文件与预期输出，**不得擅自改写教材原句**。
+   - **8–10 秒人声干声（`.wav`）** + 对应准确逐字稿（用于 `ref_clip.text`）。
+   - **实操分流**：
+     - **纯命令行 / Python 代码课** → 零录屏，走 `compose_auto.py`（须在**独立隔离 Conda 环境**中真跑全部脚本，绝不修改语音合成主环境的 `torch`）。
+     - **需扫码 / 登录的桌面或网页软件课** → 请用户提供 2–3 分钟**静音无字幕 1080p/2K 录屏**（允许切屏看文档），走 `compose_v2.py`。
+2. **首次部署离线语音模型**：
+   ```bash
+   python ./scripts/setup_models.py --models-dir ./models
+   ```
+   （`voice_cloner.py` 自动从 `./models` 或环境变量 `MCVS_MODELS_DIR` 读取 `f5tts/` 与 `vocos/`。）
 
-## 2. 内置可复用工具链（`./scripts/`）
-- [setup_models.py](./scripts/setup_models.py)：一键从 ModelScope 下载 `F5TTS_v1_Base` 与 `vocos` 到本地 `./models/`（国内高速不超时）。
-- [export_ppt.py](./scripts/export_ppt.py)：调用 Windows PowerPoint COM 导出 1920×1080 高清 PPT PNG。
-- [voice_cloner.py](./scripts/voice_cloner.py)：本地离线 `F5TTS_v1_Base` 零样本克隆配音（通过 `MCVS_MODELS_DIR` 环境变量或 `./models` 加载模型），支持 `spoken`/`text` 分离、`at_src_t` 精准对齐及 1.0x 原速自动补齐。
-- [whiteboard_fx.py](./scripts/whiteboard_fx.py)：`lemo-opuscar` 风格干擦白板光泽、手绘红/蓝/绿/橙/紫画笔框/圆/下划线/箭头、浮动笔尖、荧光笔叠加、提示标签、46px 底栏字幕、-18dB 离线白板笔音效。
-- [code_renderer.py](./scripts/code_renderer.py)：读取磁盘完整 `.py` 源码并平滑自动滚动（带滚动条、行段聚光灯、中文/全角标点 `ord(ch) > 127` 渲染与 CJK 兼容正则分词）。
-- [terminal_renderer.py](./scripts/terminal_renderer.py)：PyCharm 风格动画终端 + 左侧项目目录树分屏（`project_tree`）+ `match_highlights`（基于 Pillow `textbbox()` 自动测算目标子串坐标，±0px 零偏移）。
-- [git_diagram_renderer.py](./scripts/git_diagram_renderer.py)：白板手绘 Git 四区流转动画渲染器。
-- [compose_auto.py](./scripts/compose_auto.py) / [compose_v2.py](./scripts/compose_v2.py)：1080p 30fps 成片合成器（支持多段 `source_video` 拼接、固定 1.0x 镜头、ROI 场景变化自动消隐守护、`privacy_blurs` 自动隐私打码）。
+---
 
-## 3. 生产级质量铁律（实战沉淀，严禁违反）
-1. **镜头与字幕规格**：`1920×1080 @ 30fps`，**固定 1.0x 镜头**（禁止随意平移/放大裁切），底栏 **`46px` 加粗大字幕**（深色圆角磨砂底栏）。
-2. **配音节奏与口语化**：
-   - 参数锁定：`--speed 0.86 --sent-pause 0.55 --sec-pause 0.85`（沉稳清晰，杜绝英文绕口）。
-   - 必须分离 `text`（字幕展示）与 `spoken`（口播读法）：命令行 `-n` 读 `杠 n`、`--global` 读 `双杠 global`、`-m` 读 `杠 m`；英文专有名词转自然中文读法；**杜绝冗余口头禅“一个”**。
-3. **实操对齐与防滞留**：
-   - 录屏演示保持 **1.0x 原速**，每句解说用 `at_src_t` 锚定画面动作。
-   - 录屏白板框选前**必须先抽取带 100px 坐标网格的 1920×1080 参考图**读取精确坐标，并依赖 `compose_v2.py` 的 **ROI 场景变化守护**确保页面滚动或切页时框选自动收起、绝不滞留错位。
-4. **完整代码与真实运行**：
-   - 代码课严禁删减或概括函数，必须 `code_file` 原样读取完整源码滚动精讲。
-   - 严禁伪造运行结果或耗时；所有输出数字、目录结构、检索结果必须来自本机真实执行。
-5. **终端划重点规范**：一律使用 `match_highlights`（按目标字符串动态 `textbbox` 测框），禁止手猜终端像素坐标。
-6. **隐私保护**：合成前检查录屏/截图中的真实姓名、手机号、账号、个人头像与微信列表，统一配置 `privacy_blurs` 柔和打码。
-7. **Windows 路径与环境注意**：OpenCV 读写含中文路径必须用 `np.fromfile` + `cv2.imdecode` / `cv2.imencode(...).tofile(...)`；PowerShell 5.1 禁止使用 `&&` 或 `||`。
+## 2. 标准 5 步执行命令清单
 
-## 4. 强制视觉验收门禁（交付前必做）
-1. 新排版画面（如目录树、代码页、终端页）在全片渲染前先做 **2 秒单帧预渲染** 并用 `read_file` 核验无遮挡、无乱码。
-2. 成片渲染完成后，校验分辨率/帧率/时长（单集控制在 8 分钟内），并从最终 MP4 抽取全部关键帧（PPT 框选、源码特殊标点/数字、终端 `match_highlights`、录屏白板框选、隐私打码区），**逐帧用 `read_file` 视觉核验通过后**方可交付。
+### Step 1：导出 PPT 为 1920×1080 PNG
+```bash
+python ./scripts/export_ppt.py <slides.pptx> <out_ppt_dir> 1,2,3,4
+```
+
+### Step 2：分析录屏（仅录屏课需要）
+1. 生成 4×4 时间戳全景图，用图像查看工具找出所有纯净操作区间、剔除全部切屏/看文档片段：
+   ```bash
+   python ./scripts/inspect_video.py --mode grid --video <raw.mp4> --out <scan_dir> --step 5
+   ```
+2. 抽取关键时刻带 100px 坐标网格的 1920×1080 参考图，读取白板框选与隐私打码精确坐标：
+   ```bash
+   python ./scripts/inspect_video.py --mode ruler --video <raw.mp4> --out <coord_dir> --times 25,60,120
+   ```
+
+### Step 3：编写课程脚本 JSON（严格遵循下方 Schema）
+- 参考示例：`../examples/example_code_course.json`（代码/终端课）与 `../examples/example_screen_course.json`（录屏课）。
+
+### Step 4：本地克隆配音（0.86x 沉稳节奏）
+```bash
+python ./scripts/voice_cloner.py \
+  --script <course.json> \
+  --work-dir <work_dir> \
+  --reuse-ref <clean_9s_voice.wav> \
+  --speed 0.86 --sent-pause 0.55 --sec-pause 0.85
+```
+输出 `<work_dir>/blocks_manifest.json`、`<work_dir>/narration_v2_48k.wav` 和 `<work_dir>/subtitles_v2.srt`。
+
+### Step 5：渲染 1080p 30fps 成片并抽帧验收
+- **零录屏代码/终端课**：
+  ```bash
+  python ./scripts/compose_auto.py \
+    --script <course.json> --manifest <work_dir>/blocks_manifest.json \
+    --out <output_1080p.mp4> --dump-frames <verify_dir>
+  ```
+- **静音录屏课**（支持多段 `source_video`、ROI 滚动自动消隐、`privacy_blurs`）：
+  ```bash
+  python ./scripts/compose_v2.py \
+    --script <course.json> --manifest <work_dir>/blocks_manifest.json \
+    --out <output_1080p.mp4> --dump-frames <verify_dir>
+  ```
+- **自定义抽帧复查**：
+  ```bash
+  python ./scripts/inspect_video.py --mode verify --video <output_1080p.mp4> --out <verify_dir> --times 15,65,140
+  ```
+
+---
+
+## 3. 脚本 JSON 速查表（Schema Cheatsheet）
+
+### 顶层字段
+- `fps`: `30` | `width`: `1920` | `height`: `1080` | `subtitle_font_size`: `46`
+- `ppt_dir`: PPT PNG 目录路径
+- `ref_clip`: `{"text": "8-10秒参考干声的准确逐字稿"}`
+- `source_video`（仅 `compose_v2.py`）：默认源录屏路径（单个 `video` block 也可用 `"source_video"` 覆盖实现多视频无缝拼接）
+- `privacy_blurs`（可选，仅 `compose_v2.py`）：`[[x0, y0, x1, y1], ...]`（1920×1080 像素坐标，对手机号、账号、姓名、头像自动高斯模糊）
+
+### Block 类型（`blocks[]`）
+1. **`kind: "ppt"`**：`slide` (`"slide_01.png"`), `step_pill`, `lines`, `annotations`
+2. **`kind: "video"`**（`compose_v2.py`）：`src_start`, `src_end`（源视频秒数，自动 1.0x 原速对齐），可选 `source_video` 覆盖；每条 `lines[]` 支持 `"at_src_t"` 精确锚定口播时机；`annotations[]` 支持 `"src_t0"` / `"src_t1"` 与 `"group"`（触发 ROI 场景变化自动消隐）
+3. **`kind: "code"`**（`compose_auto.py`）：`filename`, `code_file`（直接读取磁盘完整 `.py`，严禁删减函数；或 `code_lines`）, `start_lineno`, `end_lineno`, `highlights`: `[{"r0":0.0, "r1":0.5, "lines":[10,25], "color":"blue", "note":"..."}]`
+4. **`kind: "terminal"`**（`compose_auto.py`）：`window_title`, 可选 `font_size`(默认24) / `line_h`(默认42), `terminal_events`: `[{"r":0.02, "type":"cmd"|"output", "prompt":"> ", "text":"...", "type_dur":1.2, "color":"cyan"}]`, `match_highlights`: `[{"r0":0.4, "r1":0.99, "match":"目标子串", "color":"red", "note":"..."}]`（基于 `textbbox` 自动测框 ±0px），可选 `project_tree`（左侧 PyCharm 目录树分屏）
+5. **`kind: "git_diagram"`**（`compose_auto.py`）：白板手绘 Git 四区流转动画
+
+### 通用枚举值
+- **合法颜色名（`color`）**：`red` | `blue` | `green` | `orange` | `purple` | `yellow_hl`（荧光笔专用）
+- **合法标注类型（`annotations[].type`）**：
+  - `box` / `circle` / `highlighter`：`coords: [x0, y0, x1, y1]`
+  - `underline`：`coords: [x0, y, x1]`
+  - `arrow`：`coords: [x0, y0, x1, y1]`
+  - `check`：`coords: [cx, cy]`
+  - `callout`：`text`, `x`, `y`, `anchor`（合法值：`tl` | `tr` | `bl` | `br` | `bc` | `center`）
+- **相对进度 vs 源视频时间**：PPT/代码/终端块用 `r0`/`r1`（`0.0..1.0`）；录屏块优先用 `src_t0`/`src_t1`（源视频秒数）
+
+---
+
+## 4. 不可违背的质量铁律与视觉验收门禁
+1. **固定 1.0x 镜头 + 46px 加粗大字幕**：禁止平移放大裁切；录屏必须 1.0x 原速。
+2. **口播分离（`text` vs `spoken`）**：CLI 参数 `-n` 读 `杠 n`、`--global` 读 `双杠 global`；英文转自然中文读法；**零冗余“一个”**。
+3. **禁止编造与禁止删减**：代码必须读原文件完整滚动；终端输出必须来自本机真实运行；终端划重点必须用 `match_highlights`，严禁手猜坐标。
+4. **Windows 兼容**：OpenCV 读写中文路径必须用 `np.fromfile` + `cv2.imdecode` / `cv2.imencode(...).tofile(...)`；PowerShell 5.1 禁止 `&&` / `||`。
+5. **强制视觉验收门禁**：渲染前对新排版画面做 2 秒单帧预渲染确认无遮挡/无乱码；成片完成后必须抽取关键帧，**用你的图像查看能力逐帧肉眼核验**（框选精准、中文标点/数字零丢失、隐私区已打码、零切屏残留），全部通过才可交付。
