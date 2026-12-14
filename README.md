@@ -8,6 +8,19 @@
 
 ---
 
+## 效果展示（均由本仓库引擎 1080p 实渲染）
+
+### 1. 完整源码自动滚动精讲 + 聚光灯 + 白板说明标签 + 46px 大字幕
+![完整源码自动滚动精讲](./docs/images/demo_code_scroll.jpg)
+
+### 2. PyCharm 项目目录树分屏 + 实时终端动画 + `textbbox()` 零偏移划重点
+![目录树分屏与零偏移划重点](./docs/images/demo_terminal_tree.jpg)
+
+### 3. `lemo-opuscar` 风格手绘白板原理动画 + 浮动白板笔尖
+![白板手绘原理动画](./docs/images/demo_git_whiteboard.jpg)
+
+---
+
 ## 核心特性
 
 - **8–10 秒零样本本地语音克隆（完全离线）**：基于 `SWivid/F5-TTS (F5TTS_v1_Base)` + `Vocos`，支持 `spoken` / `text` 字幕口播分离（如 `-n` 自动读作“杠 n”，彻底消除英文绕口与冗余口头禅），一次降噪缓存后可跨课程永久复用。
