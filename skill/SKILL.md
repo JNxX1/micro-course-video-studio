@@ -54,14 +54,15 @@ python ./scripts/export_ppt.py <slides.pptx> <out_ppt_dir> 1,2,3,4
 ### Step 3：编写课程脚本 JSON（严格遵循下方 Schema）
 - 参考示例：`../examples/example_code_course.json`（代码/终端课）与 `../examples/example_screen_course.json`（录屏课）。
 
-### Step 4：本地克隆配音（0.86x 沉稳节奏）
+### Step 4：本地克隆配音（1.0x 正常自然语速）
 ```bash
 python ./scripts/voice_cloner.py \
   --script <course.json> \
   --work-dir <work_dir> \
   --reuse-ref <clean_9s_voice.wav> \
-  --speed 0.86 --sent-pause 0.55 --sec-pause 0.85
+  --speed 1.0 --sent-pause 0.45 --sec-pause 0.75
 ```
+（默认 `1.0` 贴近日常自然说话语速；如需偏稳重或加快节奏，可按需微调 `--speed`。）
 输出 `<work_dir>/blocks_manifest.json`、`<work_dir>/narration_v2_48k.wav` 和 `<work_dir>/subtitles_v2.srt`。
 
 ### Step 5：渲染 1080p 30fps 成片并抽帧验收

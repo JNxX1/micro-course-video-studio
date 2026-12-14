@@ -37,7 +37,7 @@
 ```mermaid
 flowchart LR
     A["极简输入<br/>PPTX + Word + 9秒干声<br/>(+按需静音录屏)"] --> B["export_ppt.py<br/>导出 1080p 课件底图"]
-    A --> C["voice_cloner.py<br/>F5-TTS 0.86x 克隆配音<br/>+ spoken/text 分离"]
+    A --> C["voice_cloner.py<br/>F5-TTS 本地克隆配音<br/>+ spoken/text 分离"]
     B --> D{"课程类型分流"}
     C --> D
     D -->|"命令行 / 代码课<br/>(0 录屏)"| E["compose_auto.py<br/>完整源码滚动 + 终端动画<br/>+ match_highlights 零偏移"]
@@ -84,12 +84,12 @@ python scripts/export_ppt.py ./slides.pptx ./assets/ppt 1,2,3,4
 
 ### 第三步：一键配音与渲染 1080p 成片
 ```bash
-# 1. 本地克隆配音（0.86x 沉稳教学节奏）
+# 1. 本地克隆配音（1.0x 自然说话语速，可按需调整 --speed）
 python scripts/voice_cloner.py \
   --script ./my_course.json \
   --work-dir ./work_demo \
   --reuse-ref ./my_voice_9s.wav \
-  --speed 0.86 --sent-pause 0.55 --sec-pause 0.85
+  --speed 1.0 --sent-pause 0.45 --sec-pause 0.75
 
 # 2A. 零录屏代码/终端课合成
 python scripts/compose_auto.py \
