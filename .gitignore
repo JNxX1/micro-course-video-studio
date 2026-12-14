@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Large Models & Local Cache
+models/
+work*/
+verify_frames/
+scratch/
+
+# Private Voice Samples, Recordings & Rendered Videos
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.mp3
+*.m4a
+*.srt
+
+# Course Materials (Avoid Leaking Copyrighted Textbooks / Personal Files)
+*.pptx
+*.docx
+*.pdf
+*.xlsx
+*.csv
+assets/
+chroma_db/
+*.npy
+*.sqlite3
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

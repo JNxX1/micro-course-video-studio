@@ -1,0 +1,79 @@
+{
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "subtitle_font_size": 46,
+  "ppt_dir": "./assets/ppt",
+  "ref_clip": {
+    "text": "请在这里填入你 8 到 10 秒参考干声对应的准确逐字稿。"
+  },
+  "blocks": [
+    {
+      "id": "01_intro",
+      "kind": "ppt",
+      "slide": "slide_01.png",
+      "step_pill": { "text": "课程导入 · Python 实战", "color": "blue" },
+      "lines": [
+        {
+          "text": "大家好，欢迎来到本节 Python 实战微课，我们将结合课件、完整源码和真实终端结果逐步演示。",
+          "spoken": "大家好，欢迎来到本节微课，我们将结合课件、完整源码和真实终端结果逐步演示。"
+        }
+      ],
+      "annotations": [
+        { "type": "callout", "r0": 0.15, "draw": 0.35, "r1": 0.98, "text": "零录屏 · 1080p 全自动白板讲解", "x": 960, "y": 190, "color": "blue", "anchor": "center" }
+      ]
+    },
+    {
+      "id": "02_code_demo",
+      "kind": "code",
+      "filename": "demo.py  (完整源码滚动精讲)",
+      "step_pill": { "text": "源码精讲 · demo.py", "color": "orange" },
+      "code_lines": [
+        "import math",
+        "",
+        "def compute_norm(vec):",
+        "    # 计算向量二范数",
+        "    return math.sqrt(sum(x * x for x in vec))",
+        "",
+        "if __name__ == '__main__':",
+        "    print(f'向量范数: {compute_norm([3, 4]):.4f}')"
+      ],
+      "start_lineno": 1,
+      "highlights": [
+        { "r0": 0.0, "r1": 0.55, "lines": [3, 5], "color": "blue",  "note": "核心函数：计算二范数" },
+        { "r0": 0.55, "r1": 1.0, "lines": [7, 8], "color": "green", "note": "主入口调用并格式化打印" }
+      ],
+      "lines": [
+        {
+          "text": "先看第 3 到 5 行，我们定义了 compute_norm 函数，利用平方和开根号计算向量的二范数。",
+          "spoken": "先看第三到五行，我们定义了范数计算函数，利用平方和开根号计算向量的二范数。"
+        },
+        {
+          "text": "最后在主入口传入示例向量，格式化输出保留四位小数的结果。",
+          "spoken": "最后在主入口传入示例向量，格式化输出保留四位小数的结果。"
+        }
+      ],
+      "annotations": []
+    },
+    {
+      "id": "03_term_run",
+      "kind": "terminal",
+      "window_title": "PyCharm Terminal - 真实运行结果",
+      "step_pill": { "text": "实跑验证 · 终端输出", "color": "green" },
+      "lines": [
+        {
+          "text": "运行脚本可以看到终端输出向量范数等于 5.0000，与理论值完全一致。",
+          "spoken": "运行脚本可以看到终端输出向量范数等于五点零零零零，与理论值完全一致。"
+        }
+      ],
+      "terminal_events": [
+        { "r": 0.05, "type": "cmd",    "prompt": "(demo) > ", "text": "python demo.py", "type_dur": 1.0 },
+        { "r": 0.35, "type": "output", "text": "向量范数: 5.0000\n运行完成！", "color": "green" }
+      ],
+      "match_highlights": [
+        { "r0": 0.45, "r1": 0.98, "match": "向量范数: 5.0000", "color": "red", "note": "textbbox 自动精准测框" }
+      ],
+      "annotations": []
+    }
+  ]
+}

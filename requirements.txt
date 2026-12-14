@@ -1,0 +1,14 @@
+# Core Video & Whiteboard Rendering
+numpy>=1.24.0
+opencv-python>=4.9.0
+Pillow>=10.0.0
+scipy>=1.11.0
+imageio-ffmpeg>=0.4.9
+
+# Local Offline Zero-Shot Voice Cloning (install PyTorch with CUDA first)
+f5-tts>=1.1.0
+soundfile>=0.12.1
+pydub>=0.25.1
+
+# Windows PowerPoint COM Export (optional, Windows only)
+pywin32>=306; sys_platform == "win32"

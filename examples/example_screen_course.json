@@ -1,0 +1,47 @@
+{
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "subtitle_font_size": 46,
+  "source_video": "./raw_recording.mp4",
+  "ppt_dir": "./assets/ppt",
+  "ref_clip": {
+    "text": "请在这里填入你 8 到 10 秒参考干声对应的准确逐字稿。"
+  },
+  "privacy_blurs": [
+    [16, 954, 265, 1018]
+  ],
+  "blocks": [
+    {
+      "id": "01_intro",
+      "kind": "ppt",
+      "slide": "slide_01.png",
+      "step_pill": { "text": "任务导入 · 软件实操课", "color": "blue" },
+      "lines": [
+        {
+          "text": "大家好，下面我们结合静音实操录屏与白板划重点，一步步演示完整操作流程。",
+          "spoken": "大家好，下面我们结合静音实操录屏与白板划重点，一步步演示完整操作流程。"
+        }
+      ],
+      "annotations": []
+    },
+    {
+      "id": "02_screen_demo",
+      "kind": "video",
+      "src_start": 10.0,
+      "src_end": 30.0,
+      "step_pill": { "text": "实操演示 · 1.0x 原速", "color": "green" },
+      "lines": [
+        {
+          "at_src_t": 11.0,
+          "text": "这里自动按 1.0x 原速播放有效操作片段，并通过 ROI 守护确保画面滚动时红框自动消隐。",
+          "spoken": "这里自动按原速播放有效操作片段，并通过场景变化守护确保画面滚动时红框自动消隐。"
+        }
+      ],
+      "annotations": [
+        { "type": "box",     "src_t0": 14.0, "src_t1": 28.0, "draw": 0.45, "coords": [640, 280, 1480, 460], "color": "red", "thickness": 6, "seed": 11, "group": "demo_box" },
+        { "type": "callout", "src_t0": 14.5, "src_t1": 28.0, "draw": 0.30, "text": "关键区域精准框选", "x": 1820, "y": 175, "color": "red", "anchor": "tr" }
+      ]
+    }
+  ]
+}
