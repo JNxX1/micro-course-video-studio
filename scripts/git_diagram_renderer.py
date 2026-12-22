@@ -1,6 +1,6 @@
 """
 lemo-opuscar style 1080p Whiteboard Animated Diagram for Git 4 Zones:
-Working Dir -> Staging Area -> Local Repo <-> Gitee Remote (JINxXG/LLM-demo).
+Working Dir -> Staging Area -> Local Repo <-> Remote Repo (origin).
 Draws hand-drawn dry-erase boxes, curved arrows, command pills, and text live stroke-by-stroke!
 """
 
@@ -53,7 +53,7 @@ ZONES = [
         "box": (975, 360, 1325, 650), "color": "green", "fill": (236, 253, 245), "seed": 303,
     },
     {
-        "r0": 0.65, "title": "4. Gitee 远程库", "sub": "Remote (origin)", "desc": "云端备份与协作\nJINxXG/LLM-demo",
+        "r0": 0.65, "title": "4. 远程仓库", "sub": "Remote (origin)", "desc": "云端备份与协作\nyour-user/demo-repo",
         "box": (1415, 360, 1825, 650), "color": "purple", "fill": (245, 243, 255), "seed": 304,
     },
 ]

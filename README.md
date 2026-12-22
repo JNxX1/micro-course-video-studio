@@ -13,7 +13,7 @@
 ### 1. 完整源码自动滚动精讲 + 聚光灯 + 白板说明标签 + 46px 大字幕
 ![完整源码自动滚动精讲](./docs/images/demo_code_scroll.jpg)
 
-### 2. PyCharm 项目目录树分屏 + 实时终端动画 + `textbbox()` 零偏移划重点
+### 2. PyCharm 项目目录树分屏 + 实时终端动画 + `d.textlength()` 零偏移划重点
 ![目录树分屏与零偏移划重点](./docs/images/demo_terminal_tree.jpg)
 
 ### 3. `lemo-opuscar` 风格手绘白板原理动画 + 浮动白板笔尖
@@ -25,10 +25,10 @@
 
 - **8–10 秒零样本本地语音克隆（完全离线）**：基于 `SWivid/F5-TTS (F5TTS_v1_Base)` + `Vocos`，支持 `spoken` / `text` 字幕口播分离（如 `-n` 自动读作“杠 n”，彻底消除英文绕口与冗余口头禅），一次降噪缓存后可跨课程永久复用。
 - **`lemo-opuscar` 白板讲解视觉引擎**：干擦白板柔和光泽、手绘红/蓝/绿/橙/紫画笔框/圆/下划线/箭头、动态浮动笔尖、荧光笔叠加、步骤胶囊、46px 磨砂底栏大字幕及 `-18dB` 离线白板笔音效。
-- **两条全自动产线，覆盖全部教学场景**：
-  - **零录屏产线（`compose_auto.py`）**：适合命令行、Git、Python 编程类课程——直接读取磁盘完整 `.py` 源码平滑自动滚动（CJK 标点与数字零乱码）、PyCharm 风格动画终端 + 左侧项目目录树分屏 + `textbbox()` 自动测框（`match_highlights` ±0px 零偏移）。
-  - **静音录屏产线（`compose_v2.py`）**：适合需扫码/登录的桌面或网页软件（如 DeepSeek、豆包、腾讯 ima）——支持多段录屏无缝拼接、自动剔除切屏片段、固定 `1.0x` 原速演示、`at_src_t` 精准口播对齐、**ROI 场景变化自动消隐守护**（画面滚动/切页时框选自动收起绝不滞留）以及 `privacy_blurs` 自动隐私打码。
-- **原生附带 AI Agent Skill**：内置 [`skill/SKILL.md`](./skill/SKILL.md)，可一键导入 Antigravity 等 AI 编码智能体，直接用自然语言驱动整条微课生产流水线。
+- **两条全自动产线，覆盖全部教学场景（统一 1080p CRF 14 高清标准）**：
+  - **零录屏产线（`compose_auto.py`）**：适合命令行、Git、Python 编程类课程——直接读取磁盘完整 `.py` 源码平滑自动滚动（CJK 标点与数字零乱码）、PyCharm 风格动画终端 + 左侧项目目录树分屏 + `d.textlength()` 精确进位宽自动测框（`match_highlights` ±0px 零偏移）。
+  - **静音录屏产线（`compose_v2.py`）**：适合需扫码/登录的桌面或网页软件（如 DeepSeek、豆包、腾讯 ima）——支持多段录屏无缝拼接、`INTER_LANCZOS4` 轻锐化缩放、自动剔除切屏片段、固定 `1.0x` 原速演示、`at_src_t` 精准口播对齐、**ROI 场景变化自动消隐守护**以及 `privacy_blurs` 自动隐私打码。
+- **原生附带 AI Agent Skill 与双智能体 QA 门禁**：内置 [`skill/SKILL.md`](./skill/SKILL.md) 及实战避坑手册 [`skill/references/qa_and_pitfalls.md`](./skill/references/qa_and_pitfalls.md)（含 F5-TTS 多音字/轻声吞音速查与 Visual + Audio 双智能体复查流程），可一键导入 Antigravity 等 AI 智能体全自动驱动。
 
 ---
 
@@ -110,7 +110,7 @@ python scripts/compose_v2.py \
 
 ## 作为 AI Agent Skill 一键集成
 
-将本仓库的 `skill/SKILL.md` 与 `scripts/` 目录一起复制到你的全局或项目 Skill 目录：
+将本仓库的 `skill/SKILL.md`、`skill/references/` 与 `scripts/` 目录一起复制到你的全局或项目 Skill 目录：
 - **全局目录**：`~/.gemini/config/skills/micro-course-video-studio/`
 - **项目目录**：`<your-workspace>/.agents/skills/micro-course-video-studio/`
 

@@ -153,7 +153,8 @@ def compose_v2(script_json: str, manifest_json: str, out_mp4: str, dump_frames_d
         "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(fps),
         "-i", "-",
         "-i", mixed_wav,
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p",
+        "-c:v", "libx264", "-preset", "medium", "-crf", "14", "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart",
         "-c:a", "aac", "-b:a", "192k",
         "-shortest",
         out_mp4,
@@ -217,7 +218,8 @@ def compose_v2(script_json: str, manifest_json: str, out_mp4: str, dump_frames_d
                     st[2] = target_idx
                     st[3] = cached_src
                 if cached_src.shape[1] != W or cached_src.shape[0] != H:
-                    frame = cv2.resize(cached_src, (W, H), interpolation=cv2.INTER_AREA)
+                    frame = cv2.resize(cached_src, (W, H), interpolation=cv2.INTER_LANCZOS4)
+                    frame = cv2.addWeighted(frame, 1.18, cv2.GaussianBlur(frame, (0, 0), 1.0), -0.18, 0)
                 else:
                     frame = cached_src.copy()
                 for bx0, by0, bx1, by1 in privacy_blurs:

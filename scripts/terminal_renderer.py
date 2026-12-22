@@ -95,8 +95,8 @@ def render_terminal_frame(
         f_hdr = _load_font(20, is_cn=True)
         f_sub = _load_font(17, is_cn=True)
         f_item = _load_font(19, is_cn=True)
-        d.text((wx0 + 20, wy0 + 14), project_tree.get("header", "项目  nanyue_heritage"), font=f_hdr, fill=(15, 23, 42, 255))
-        d.text((wx0 + 20, wy0 + 44), project_tree.get("root_path", r"D:\nanyue_heritage"), font=f_sub, fill=(100, 116, 139, 255))
+        d.text((wx0 + 20, wy0 + 14), project_tree.get("header", "项目  demo_project"), font=f_hdr, fill=(15, 23, 42, 255))
+        d.text((wx0 + 20, wy0 + 44), project_tree.get("root_path", r"D:\demo_project"), font=f_sub, fill=(100, 116, 139, 255))
         d.line([(wx0 + 14, wy0 + 72), (wx0 + panel_w - 14, wy0 + 72)], fill=(226, 232, 240, 255), width=1)
 
         ty = wy0 + 86
@@ -208,8 +208,7 @@ def render_terminal_frame(
                         prefix = txt[:pos]
                         pre_w = 0
                         if prefix:
-                            pb = d.textbbox((0, 0), prefix, font=fnt)
-                            pre_w = pb[2] - pb[0]
+                            pre_w = int(round(d.textlength(prefix, font=fnt)))
                         tb = d.textbbox((lx + pre_w, ly), target, font=fnt)
                         bx0, by0, bx1, by1 = tb[0] - 10, tb[1] - 6, tb[2] + 10, tb[3] + 8
                         prog = (t_local - mh["r0"] * block_dur) / max(0.1, mh.get("draw", 0.5))
@@ -228,7 +227,7 @@ def render_terminal_frame(
 
     if tree_box_coords and tree_box_note:
         tx0, ty0, tx1, ty1 = tree_box_coords
-        draw_callout_badge(img, tree_box_note, tx0 + 6, img.height - 216, tree_box_prog, color_name="red", font_size=21, anchor="tl")
+        draw_callout_badge(img, tree_box_note, tx0 + 6, img.height - 260, tree_box_prog, color_name="red", font_size=21, anchor="tl")
 
     frame = cv2.cvtColor(np.array(img), cv2.COLOR_RGBA2BGR)
 
