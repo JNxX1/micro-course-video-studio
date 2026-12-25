@@ -2,19 +2,20 @@
 Local Zero-Shot Voice Cloner using GitHub SWivid/F5-TTS (F5TTS_v1_Base).
 1. Extracts & enhances a clean 8-9s reference vocal clip from the user's original MP4
    using FFmpeg broadcast denoising + presence clarity boost + loudness normalization.
-2. Synthesizes studio-clear, fluent, zero-filler Chinese+English lecture audio in the
-   user's own voice for either:
-   - --sample-only : quick 15s audition clip (voice_sample_15s.wav)
-   - full mode     : all 14 blocks + combined 48kHz stereo WAV + exact zero-typo SRT.
+2. Content-hash per-line WAV caching (<work_dir>/line_cache/<sha256>.wav):
+   - Unchanged lines load in milliseconds and remain 100% bit-identical (zero new stutters).
+   - If every line hits cache (e.g., timing/annotation tweak), skips CUDA/F5-TTS startup entirely!
+   - Pass --no-cache to force full re-synthesis.
+3. Synthesizes studio-clear, fluent, zero-filler Chinese+English lecture audio + exact SRT + manifest.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
 import numpy as np
 import soundfile as sf
-from scipy.io import wavfile
 import imageio_ffmpeg
 
 
@@ -24,7 +25,6 @@ WORK_DIR = "./work"
 def extract_clean_reference(source_video: str, start_s: float, end_s: float, out_wav: str):
     os.makedirs(os.path.dirname(out_wav), exist_ok=True)
     ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
-    # Broadcast vocal cleanup: highpass rumble removal + spectral denoise + subtle clarity EQ + loudness norm
     af = (
         "highpass=f=85,"
         "afftdn=nf=-25,"
@@ -78,14 +78,70 @@ def fmt_srt_time(sec: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
+def _hash_reference(ref_wav: str, ref_text: str) -> str:
+    h = hashlib.sha256()
+    with open(ref_wav, "rb") as f:
+        h.update(f.read())
+    h.update(ref_text.encode("utf-8"))
+    return h.hexdigest()[:16]
+
+
+def _line_cache_key(ref_fp: str, spoken_line: str, speed: float, nfe_step: int = 40, cfg_strength: float = 2.2) -> str:
+    payload = json.dumps(
+        {
+            "ref": ref_fp,
+            "spoken": spoken_line,
+            "speed": round(float(speed), 4),
+            "nfe": nfe_step,
+            "cfg": round(float(cfg_strength), 3),
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:20]
+
+
+def _load_f5tts():
+    """Lazy-load F5TTS_v1_Base offline on CUDA (only invoked when at least 1 line misses cache)."""
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    os.environ["PATH"] = os.path.dirname(ffmpeg_exe) + os.pathsep + os.environ.get("PATH", "")
+    import pydub
+    pydub.AudioSegment.converter = ffmpeg_exe
+
+    import sys, types, importlib.machinery
+    for opt_mod in ("wandb", "datasets", "bitsandbytes", "gradio"):
+        if opt_mod not in sys.modules:
+            m = types.ModuleType(opt_mod)
+            m.__spec__ = importlib.machinery.ModuleSpec(opt_mod, None)
+            m.Dataset = object
+            m.load_dataset = None
+            m.load_from_disk = None
+            sys.modules[opt_mod] = m
+
+    from f5_tts.api import F5TTS
+    models_root = os.environ.get(
+        "MCVS_MODELS_DIR",
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models"),
+    )
+    print("Loading F5TTS_v1_Base offline on CUDA...")
+    return F5TTS(
+        model="F5TTS_v1_Base",
+        ckpt_file=os.path.join(models_root, "f5tts", "model_1250000.safetensors"),
+        vocab_file=os.path.join(models_root, "f5tts", "vocab.txt"),
+        vocoder_local_path=os.path.join(models_root, "vocos"),
+        device="cuda",
+    )
+
+
 def run_cloner(
     script_json: str,
     sample_only: bool = False,
-    speed: float = 0.86,
+    speed: float = 0.96,
     work_dir: str = WORK_DIR,
     reuse_ref: str | None = None,
-    sent_pause: float = 0.55,
-    sec_pause_sec: float = 0.85,
+    sent_pause: float = 0.45,
+    sec_pause_sec: float = 0.75,
+    use_cache: bool = True,
 ):
     os.makedirs(work_dir, exist_ok=True)
     with open(script_json, "r", encoding="utf-8") as f:
@@ -103,40 +159,15 @@ def run_cloner(
             ref_wav,
         )
     ref_text = cfg["ref_clip"]["text"]
+    ref_fp = _hash_reference(ref_wav, ref_text)
 
-    # Ensure pydub / f5-tts can find bundled ffmpeg
-    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
-    os.environ["PATH"] = os.path.dirname(ffmpeg_exe) + os.pathsep + os.environ.get("PATH", "")
-    import pydub
-    pydub.AudioSegment.converter = ffmpeg_exe
-
-    # Stub training-only optional imports so pure inference stays lean
-    import sys, types, importlib.machinery
-    for opt_mod in ("wandb", "datasets", "bitsandbytes", "gradio"):
-        if opt_mod not in sys.modules:
-            m = types.ModuleType(opt_mod)
-            m.__spec__ = importlib.machinery.ModuleSpec(opt_mod, None)
-            m.Dataset = object
-            m.load_dataset = None
-            m.load_from_disk = None
-            sys.modules[opt_mod] = m
-
-    # Import F5TTS API and load 100% offline from local downloaded models
-    from f5_tts.api import F5TTS
-    models_root = os.environ.get("MCVS_MODELS_DIR", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models"))
-    print("Loading F5TTS_v1_Base offline on CUDA...")
-    f5 = F5TTS(
-        model="F5TTS_v1_Base",
-        ckpt_file=os.path.join(models_root, "f5tts", "model_1250000.safetensors"),
-        vocab_file=os.path.join(models_root, "f5tts", "vocab.txt"),
-        vocoder_local_path=os.path.join(models_root, "vocos"),
-        device="cuda",
-    )
+    f5 = None
 
     if sample_only:
-        sample_lines = cfg["blocks"][0]["lines"] + cfg["blocks"][1]["lines"][:1]
-        sample_text = "".join(sample_lines)
-        raw_out = os.path.join(WORK_DIR, "voice_sample_15s_raw.wav")
+        f5 = _load_f5tts()
+        raw_lines = cfg["blocks"][0]["lines"] + cfg["blocks"][1]["lines"][:1]
+        sample_text = "".join(x.get("spoken", x["text"]) if isinstance(x, dict) else x for x in raw_lines)
+        raw_out = os.path.join(work_dir, "voice_sample_15s_raw.wav")
         final_out = os.path.join(work_dir, "voice_preview_15s.wav")
         print(f"Synthesizing 15s audition sample: {sample_text}")
         wav, sr, _ = f5.infer(
@@ -152,9 +183,10 @@ def run_cloner(
         print(f"Audition sample ready ({len(wav)/sr:.2f}s) -> {final_out}")
         return
 
-    # Full synthesis for all blocks
     blocks_dir = os.path.join(work_dir, "blocks")
+    cache_dir = os.path.join(work_dir, "line_cache")
     os.makedirs(blocks_dir, exist_ok=True)
+    os.makedirs(cache_dir, exist_ok=True)
 
     manifest_blocks = []
     srt_cues = []
@@ -162,6 +194,8 @@ def run_cloner(
     cur_t = 0.0
     all_chunks_24k = []
     target_sr = 24000
+    cache_hits = 0
+    cache_misses = 0
 
     for b_idx, blk in enumerate(cfg["blocks"]):
         bid = blk["id"]
@@ -169,7 +203,6 @@ def run_cloner(
         blk_start = cur_t
         blk_wavs = []
 
-        # Compute per-line audio first
         line_items = []
         has_at_src = False
         for l_idx, item in enumerate(lines):
@@ -177,27 +210,44 @@ def run_cloner(
                 display_line = item["text"]
                 spoken_line = item.get("spoken", display_line)
                 at_src = item.get("at_src_t", None)
+                line_speed = float(item.get("speed", speed))
                 if at_src is not None:
                     has_at_src = True
             else:
                 display_line = item
                 spoken_line = item
                 at_src = None
-            print(f"[{b_idx+1:02d}/{len(cfg['blocks'])}] {bid} line {l_idx+1}/{len(lines)}: {spoken_line[:40]}...")
-            wav, sr, _ = f5.infer(
-                ref_file=ref_wav,
-                ref_text=ref_text,
-                gen_text=spoken_line,
-                speed=speed,
-                nfe_step=40,
-                cfg_strength=2.2,
-                remove_silence=False,
-            )
-            target_sr = sr
-            wav = trim_silence(wav, sr, pad_ms=90.0)
-            line_items.append((display_line, wav, len(wav) / sr, at_src))
+                line_speed = speed
 
-        # For real-time screen-recording video blocks, NEVER compress video faster than 1.0x!
+            ckey = _line_cache_key(ref_fp, spoken_line, line_speed)
+            cpath = os.path.join(cache_dir, f"{ckey}.wav")
+            if use_cache and os.path.exists(cpath):
+                wav, sr = sf.read(cpath, dtype="float32")
+                if wav.ndim > 1:
+                    wav = wav[:, 0]
+                target_sr = sr
+                cache_hits += 1
+                print(f"[{b_idx+1:02d}/{len(cfg['blocks'])}] {bid} line {l_idx+1}/{len(lines)} [CACHE]: {spoken_line[:40]}...")
+            else:
+                if f5 is None:
+                    f5 = _load_f5tts()
+                print(f"[{b_idx+1:02d}/{len(cfg['blocks'])}] {bid} line {l_idx+1}/{len(lines)} [SYNTH]: {spoken_line[:40]}...")
+                wav, sr, _ = f5.infer(
+                    ref_file=ref_wav,
+                    ref_text=ref_text,
+                    gen_text=spoken_line,
+                    speed=line_speed,
+                    nfe_step=40,
+                    cfg_strength=2.2,
+                    remove_silence=False,
+                )
+                target_sr = sr
+                wav = trim_silence(np.asarray(wav, dtype=np.float32), sr, pad_ms=90.0)
+                sf.write(cpath, wav, sr)
+                cache_misses += 1
+
+            line_items.append((display_line, wav, len(wav) / target_sr, at_src))
+
         speech_sum = sum(x[2] for x in line_items)
         min_natural = speech_sum + sent_pause * max(0, len(line_items) - 1) + sec_pause_sec
         target_blk_dur = min_natural
@@ -208,7 +258,6 @@ def run_cloner(
                 target_blk_dur = src_dur
 
         if has_at_src and blk.get("kind") == "video":
-            # Exact per-line source-timestamp cue placement!
             rel_t = 0.0
             for l_idx, (display_line, wav, dur, at_src) in enumerate(line_items):
                 if at_src is not None:
@@ -303,14 +352,12 @@ def run_cloner(
             "duration": round(cur_t - blk_start, 4),
         })
 
-    # Combine full audio & normalize to 48kHz stereo
     full_24k = np.concatenate(all_chunks_24k, axis=0)
     raw_full = os.path.join(work_dir, "narration_v2_24k.wav")
     norm_full = os.path.join(work_dir, "narration_v2_48k.wav")
     sf.write(raw_full, full_24k, target_sr)
     normalize_to_48k_stereo(raw_full, norm_full)
 
-    # Save SRT & manifest
     srt_path = os.path.join(work_dir, "subtitles_v2.srt")
     with open(srt_path, "w", encoding="utf-8") as f:
         for i, s0, s1, txt in srt_cues:
@@ -325,7 +372,8 @@ def run_cloner(
             "blocks": manifest_blocks,
         }, f, ensure_ascii=False, indent=2)
 
-    print(f"\nALL 14 BLOCKS SYNTHESIZED! Total duration: {cur_t:.2f}s")
+    print(f"\nALL {len(manifest_blocks)} BLOCKS READY! Total duration: {cur_t:.2f}s")
+    print(f"Cache summary: {cache_hits} hits, {cache_misses} newly synthesized")
     print(f"Audio: {norm_full}")
     print(f"SRT:   {srt_path} ({len(srt_cues)} cues)")
 
@@ -336,9 +384,10 @@ if __name__ == "__main__":
     parser.add_argument("--work-dir", default=WORK_DIR)
     parser.add_argument("--reuse-ref", default=None)
     parser.add_argument("--sample-only", action="store_true")
-    parser.add_argument("--speed", type=float, default=0.86)
-    parser.add_argument("--sent-pause", type=float, default=0.55)
-    parser.add_argument("--sec-pause", type=float, default=0.85)
+    parser.add_argument("--speed", type=float, default=0.96)
+    parser.add_argument("--sent-pause", type=float, default=0.45)
+    parser.add_argument("--sec-pause", type=float, default=0.75)
+    parser.add_argument("--no-cache", action="store_true", help="Disable per-line WAV cache and force full re-synthesis")
     args = parser.parse_args()
     run_cloner(
         args.script,
@@ -348,4 +397,5 @@ if __name__ == "__main__":
         reuse_ref=args.reuse_ref,
         sent_pause=args.sent_pause,
         sec_pause_sec=args.sec_pause,
+        use_cache=(not args.no_cache),
     )

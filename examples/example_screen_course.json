@@ -3,6 +3,15 @@
   "width": 1920,
   "height": 1080,
   "subtitle_font_size": 46,
+  "sync_mode": "true_1x",
+  "transition_dur": 0.30,
+  "show_progress_bar": true,
+  "step_pill_style": "glass",
+  "subtitle_highlights": [
+    ["1.0x", "gold"],
+    ["ROI", "cyan"],
+    ["conda info --envs", "gold"]
+  ],
   "source_video": "./raw_recording.mp4",
   "ppt_dir": "./assets/ppt",
   "ref_clip": {
@@ -16,7 +25,7 @@
       "id": "01_intro",
       "kind": "ppt",
       "slide": "slide_01.png",
-      "step_pill": { "text": "任务导入 · 软件实操课", "color": "blue" },
+      "step_pill": { "text": "任务导入 · 软件实操课", "color": "blue", "pos": "tr" },
       "lines": [
         {
           "text": "大家好，下面我们结合静音实操录屏与白板划重点，一步步演示完整操作流程。",
@@ -30,17 +39,59 @@
       "kind": "video",
       "src_start": 10.0,
       "src_end": 30.0,
-      "step_pill": { "text": "实操演示 · 1.0x 原速", "color": "green" },
+      "step_pill": { "text": "实操演示 · 1.0x 原速", "color": "green", "pos": "tl" },
       "lines": [
         {
           "at_src_t": 11.0,
-          "text": "这里自动按 1.0x 原速播放有效操作片段，并通过 ROI 守护确保画面滚动时红框自动消隐。",
-          "spoken": "这里自动按原速播放有效操作片段，并通过场景变化守护确保画面滚动时红框自动消隐。"
+          "text": "这里按 1.0x 原速播放有效操作片段，并通过缓慢聚光、点击波纹与 ROI 守护精准引导视线。",
+          "spoken": "这里按原速播放有效操作片段，并通过缓慢聚光、点击波纹与场景变化守护精准引导视线。"
         }
       ],
       "annotations": [
-        { "type": "box",     "src_t0": 14.0, "src_t1": 28.0, "draw": 0.45, "coords": [640, 280, 1480, 460], "color": "red", "thickness": 6, "seed": 11, "group": "demo_box" },
-        { "type": "callout", "src_t0": 14.5, "src_t1": 28.0, "draw": 0.30, "text": "关键区域精准框选", "x": 1820, "y": 175, "color": "red", "anchor": "tr" }
+        { "type": "spotlight", "src_t0": 13.5, "src_t1": 28.5, "coords": [580, 220, 1540, 680], "dim_alpha": 0.38, "fade_in": 0.55, "fade_out": 0.45, "roi_guard": false },
+        { "type": "box",       "src_t0": 14.0, "src_t1": 28.0, "draw": 0.45, "coords": [640, 280, 1480, 460], "color": "red", "thickness": 6, "seed": 11, "group": "demo_box" },
+        { "type": "ripple",    "src_t0": 15.0, "src_t1": 15.7, "draw": 0.60, "coords": [920, 370], "color": "red", "radius": 52 },
+        { "type": "callout",   "src_t0": 14.5, "src_t1": 28.0, "draw": 0.30, "text": "关键区域精准框选", "x": 1820, "y": 175, "color": "red", "anchor": "tr", "group": "demo_box" }
+      ]
+    },
+    {
+      "id": "03_outro_sketch",
+      "kind": "outro_sketch",
+      "tag": "本节白板速记",
+      "title": "核心操作 · 关键三步",
+      "steps": [
+        {
+          "num": "1",
+          "color": "blue",
+          "hl_color": "yellow_hl",
+          "title": "准备与安装",
+          "bullets": ["官网下载最新安装包", "勾选桌面图标与 PATH"],
+          "cmd": "setup.exe"
+        },
+        {
+          "num": "2",
+          "color": "green",
+          "hl_color": "mint_hl",
+          "title": "核心环境配置",
+          "bullets": ["选择目标虚拟环境", "完成关键参数绑定"],
+          "cmd": "python.exe"
+        },
+        {
+          "num": "3",
+          "color": "purple",
+          "hl_color": "pink_hl",
+          "title": "终端验证连通",
+          "bullets": ["打开终端检查环境列表", "确认依赖正常加载"],
+          "cmd": "conda info --envs"
+        }
+      ],
+      "next_label": "下一节预告",
+      "next_title": "进阶实战演练与项目部署",
+      "lines": [
+        {
+          "text": "最后我们用白板快速回顾本节三步要点：第一步安装配置，第二步绑定环境，第三步用 conda info --envs 验证连通。",
+          "spoken": "最后我们用白板快速回顾本节三步要点：第一步安装配置，第二步绑定环境，第三步用 conda info 双杠 envs 验证连通。"
+        }
       ]
     }
   ]
