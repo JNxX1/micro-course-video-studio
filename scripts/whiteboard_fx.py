@@ -506,6 +506,7 @@ def draw_subtitle(
     font_size: int = 46,
     highlights: list | None = None,
     alpha_scale: float = 1.0,
+    y_offset: int = 0,
 ):
     """Crisp, large frosted-glass teaching subtitle with optional semantic keyword coloring & soft fade."""
     if not text or alpha_scale <= 0.02:
@@ -533,15 +534,48 @@ def draw_subtitle(
     bbox_full = dummy.textbbox((0, 0), text, font=font)
     if (bbox_full[2] - bbox_full[0]) > max_w and len(text) > 16:
         mid = len(text) // 2
-        split_pos = mid
-        for off in range(0, 7):
+        split_pos = None
+        is_ascii_word = lambda c: c.isascii() and (c.isalnum() or c in "_.-/\\")
+
+        def _safe_split(pos: int) -> bool:
+            if not (4 < pos < len(text) - 4):
+                return False
+            # Never break in the middle of an ASCII token/path (e.g. PyCharm, python.exe, --envs)
+            if is_ascii_word(text[pos - 1]) and is_ascii_word(text[pos]):
+                return False
+            return True
+
+        # Pass 1: prefer breaking right after punctuation or space
+        for off in range(0, min(12, mid - 3)):
             for cand in (mid + off, mid - off):
-                if 4 < cand < len(text) - 4 and text[cand] in "，。、；：！？ ":
+                if 4 < cand < len(text) - 4 and text[cand] in "，。、；：！？ " and _safe_split(cand + 1):
                     split_pos = cand + 1
                     break
-            else:
-                continue
-            break
+            if split_pos is not None:
+                break
+
+        # Pass 2: prefer breaking cleanly before natural Chinese connectors
+        if split_pos is None:
+            for off in range(0, min(10, mid - 3)):
+                for cand in (mid + off, mid - off):
+                    if _safe_split(cand) and text[cand] in "和与并在为到后中把将":
+                        split_pos = cand
+                        break
+                if split_pos is not None:
+                    break
+
+        # Pass 3: nearest ASCII-word-safe position to mid
+        if split_pos is None:
+            for off in range(0, min(12, mid - 2)):
+                for cand in (mid + off, mid - off):
+                    if _safe_split(cand):
+                        split_pos = cand
+                        break
+                if split_pos is not None:
+                    break
+            if split_pos is None:
+                split_pos = mid
+
         lines = [text[:split_pos].strip(), text[split_pos:].strip()]
     else:
         lines = [text]
@@ -558,7 +592,7 @@ def draw_subtitle(
     pad_x, pad_y = 34, 15
     bw, bh = tw + pad_x * 2, th + pad_y * 2
     bx = (pil_img.width - bw) // 2
-    by = pil_img.height - bh - 54
+    by = pil_img.height - bh - 54 + int(y_offset)
 
     layer = Image.new("RGBA", pil_img.size, (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)

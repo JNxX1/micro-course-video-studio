@@ -13,6 +13,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import numpy as np
 import soundfile as sf
@@ -76,6 +77,108 @@ def fmt_srt_time(sec: float) -> str:
     s = ms // 1000
     ms %= 1000
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+
+def _visual_len(text: str) -> float:
+    """Estimate subtitle visual width in CJK-equivalent characters."""
+    total = 0.0
+    for ch in text:
+        if "\u4e00" <= ch <= "\u9fff" or "\u3000" <= ch <= "\u303f" or "\uff00" <= ch <= "\uffef":
+            total += 1.0
+        elif ch.isspace():
+            total += 0.35
+        else:
+            total += 0.55
+    return total
+
+
+def _spoken_weight(text: str) -> float:
+    """Estimate spoken duration weight for proportional SRT cue timing."""
+    total = 0.0
+    for ch in text:
+        if "\u4e00" <= ch <= "\u9fff":
+            total += 1.0
+        elif ch.isalnum():
+            total += 0.62
+        elif ch in "，。；：！？、—":
+            total += 0.25
+        else:
+            total += 0.12
+    return max(1.0, total)
+
+
+def split_subtitle_cues(display_line: str, max_visual: float = 21.0) -> list[str]:
+    """
+    Balanced semantic subtitle splitter:
+    - Recognizes Chinese punctuation (，。；：！？) and em-dash (——)
+    - Keeps concise lines (<= max_visual CJK-eq) intact without flashing tiny orphan fragments
+    - Uses DP balanced clause grouping for longer lines to avoid 4-7 char orphan tails or >24 char walls
+    """
+    clean = display_line.strip().rstrip("，。；：")
+    if not clean:
+        return []
+    if _visual_len(clean) <= max_visual:
+        return [clean]
+
+    tokens = re.split(r"(——|[，。；：！？])", clean)
+    clauses: list[tuple[str, str]] = []
+    i = 0
+    while i < len(tokens):
+        seg = tokens[i].strip()
+        sep = ""
+        if i + 1 < len(tokens) and tokens[i + 1] in ("，", "。", "；", "：", "！", "？", "——"):
+            sep = tokens[i + 1]
+            i += 2
+        else:
+            i += 1
+        if seg:
+            clauses.append((seg, sep))
+    if len(clauses) <= 1:
+        return [clean]
+
+    n = len(clauses)
+    target = 16.5
+
+    def join_clauses(a: int, b: int) -> str:
+        out = []
+        for idx in range(a, b):
+            seg, sep = clauses[idx]
+            out.append(seg)
+            if idx < b - 1:
+                out.append(sep if sep else "，")
+            elif sep in ("！", "？"):
+                out.append(sep)
+        return "".join(out).strip()
+
+    dp = [float("inf")] * (n + 1)
+    prev = [-1] * (n + 1)
+    dp[0] = 0.0
+
+    for end in range(1, n + 1):
+        for start in range(0, end):
+            cand = join_clauses(start, end)
+            vlen = _visual_len(cand)
+            cost = (vlen - target) ** 2
+            if vlen < 7.5:
+                cost += 220.0 + (7.5 - vlen) * 35.0
+            if vlen > 22.5:
+                cost += 420.0 * ((vlen - 22.5) ** 2)
+            # Mild preference for breaking cleanly after a colon or em-dash rather than straddling them mid-cue
+            for mid in range(start, end - 1):
+                if clauses[mid][1] in ("：", "——"):
+                    cost += 45.0
+            if dp[start] + cost < dp[end]:
+                dp[end] = dp[start] + cost
+                prev[end] = start
+
+    groups = []
+    cur = n
+    while cur > 0:
+        p = prev[cur]
+        groups.append(join_clauses(p, cur))
+        cur = p
+    groups.reverse()
+    return [g for g in groups if g] or [clean]
 
 
 def _hash_reference(ref_wav: str, ref_text: str) -> str:
@@ -270,21 +373,12 @@ def run_cloner(
                     cur_t += len(pad_wav) / target_sr
                     rel_t += len(pad_wav) / target_sr
 
-                parts = []
-                buf = ""
-                for ch in display_line:
-                    buf += ch
-                    if ch in "，。；：！？" and len(buf) >= 10:
-                        parts.append(buf.strip("，。；："))
-                        buf = ""
-                if buf.strip():
-                    parts.append(buf.strip("，。；："))
-                if not parts:
-                    parts = [display_line]
-                total_chars = max(1, sum(len(p) for p in parts))
+                parts = split_subtitle_cues(display_line)
+                weights = [_spoken_weight(p) for p in parts]
+                total_w = max(1.0, sum(weights))
                 sub_t = cur_t
-                for p in parts:
-                    p_dur = dur * (len(p) / total_chars)
+                for p, pw in zip(parts, weights):
+                    p_dur = dur * (pw / total_w)
                     srt_cues.append((srt_idx, sub_t, sub_t + p_dur, p))
                     srt_idx += 1
                     sub_t += p_dur
@@ -308,22 +402,12 @@ def run_cloner(
                 cur_t += len(lead) / target_sr
 
             for l_idx, (display_line, wav, dur, _) in enumerate(line_items):
-                parts = []
-                buf = ""
-                for ch in display_line:
-                    buf += ch
-                    if ch in "，。；：！？" and len(buf) >= 10:
-                        parts.append(buf.strip("，。；："))
-                        buf = ""
-                if buf.strip():
-                    parts.append(buf.strip("，。；："))
-                if not parts:
-                    parts = [display_line]
-
-                total_chars = max(1, sum(len(p) for p in parts))
+                parts = split_subtitle_cues(display_line)
+                weights = [_spoken_weight(p) for p in parts]
+                total_w = max(1.0, sum(weights))
                 sub_t = cur_t
-                for p in parts:
-                    p_dur = dur * (len(p) / total_chars)
+                for p, pw in zip(parts, weights):
+                    p_dur = dur * (pw / total_w)
                     srt_cues.append((srt_idx, sub_t, sub_t + p_dur, p))
                     srt_idx += 1
                     sub_t += p_dur

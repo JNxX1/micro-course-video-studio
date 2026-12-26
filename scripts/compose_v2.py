@@ -461,7 +461,7 @@ def compose_v2(script_json: str, manifest_json: str, out_mp4: str, dump_frames_d
                             style=active_pill.get("style", pill_style),
                         )
                     if active_sub:
-                        draw_subtitle(pil_img, active_sub, font_size=sub_size, highlights=hl_combined or None, alpha_scale=sub_alpha)
+                        draw_subtitle(pil_img, active_sub, font_size=sub_size, highlights=hl_combined or None, alpha_scale=sub_alpha, y_offset=int(cb_act.get("subtitle_y_offset", 0)))
                     frame = cv2.cvtColor(np.array(pil_img), cv2.COLOR_RGBA2BGR)
                 outgoing_frame = None
             else:
@@ -503,7 +503,7 @@ def compose_v2(script_json: str, manifest_json: str, out_mp4: str, dump_frames_d
 
                 if active_sub:
                     pil_sub = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGBA))
-                    draw_subtitle(pil_sub, active_sub, font_size=sub_size, highlights=hl_combined or None, alpha_scale=sub_alpha)
+                    draw_subtitle(pil_sub, active_sub, font_size=sub_size, highlights=hl_combined or None, alpha_scale=sub_alpha, y_offset=int(cb_act.get("subtitle_y_offset", 0)))
                     frame = cv2.cvtColor(np.array(pil_sub), cv2.COLOR_RGBA2BGR)
 
             # Gentle 0.9s fade-out at end
