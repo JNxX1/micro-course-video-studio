@@ -162,8 +162,9 @@ def compose_v2(script_json: str, manifest_json: str, out_mp4: str, dump_frames_d
     global_sub_hl = cfg.get("subtitle_highlights", [])
     block_weights = [max(1.0, float(mb["duration"])) for mb in man["blocks"]]
 
-    # Load PPT slides safely (Unicode path safe)
+    # Load PPT slides safely & detect anim_html blocks for lazy Chrome CDP startup
     slides = {}
+    has_anim_html = False
     for blk in cfg["blocks"]:
         if blk.get("kind") == "ppt":
             name = blk["slide"]
@@ -175,9 +176,21 @@ def compose_v2(script_json: str, manifest_json: str, out_mp4: str, dump_frames_d
                 if img.shape[1] != W or img.shape[0] != H:
                     img = cv2.resize(img, (W, H), interpolation=cv2.INTER_AREA)
                 slides[name] = img
+        elif blk.get("kind") == "anim_html":
+            has_anim_html = True
 
     cues = parse_srt(man["srt_path"])
     annots, foley_events, outro_layouts = build_block_annotations(cfg, man["blocks"], W, H)
+    for cb, mb in zip(cfg["blocks"], man["blocks"]):
+        b0, bdur = mb["start"], max(0.1, mb["duration"])
+        for sm in cb.get("sfx_marks", []):
+            foley_events.append((b0 + float(sm["r"]) * bdur, sm.get("kind", "focus_in")))
+
+    anim_sess = None
+    if has_anim_html:
+        from anim_renderer import AnimSession
+        anim_sess = AnimSession(width=W, height=H)
+        anim_sess.start()
 
     # Mix subtle whiteboard / click / whoosh foley SFX into cloned narration
     sr, base_audio = wavfile.read(man["narration_wav"])
@@ -254,16 +267,36 @@ def compose_v2(script_json: str, manifest_json: str, out_mp4: str, dump_frames_d
 
             if act_idx != prev_blk_idx:
                 if prev_blk_idx >= 0 and last_frame_pre_sub is not None and transition_dur > 0.05:
-                    outgoing_frame = last_frame_pre_sub.copy()
-                    transition_start_t = t
+                    prev_cb = cfg["blocks"][prev_blk_idx]
+                    same_anim = (
+                        cb_act.get("kind") == "anim_html"
+                        and prev_cb.get("kind") == "anim_html"
+                        and cb_act.get("html") == prev_cb.get("html")
+                    )
+                    if not same_anim:
+                        outgoing_frame = last_frame_pre_sub.copy()
+                        transition_start_t = t
                 prev_blk_idx = act_idx
 
             kind = cb_act.get("kind", "ppt")
             t_orig = 0.0
 
-            # 1. Base frame (PPT, Outro Sketch, or 1.0x time-synced screen recording)
+            # 1. Base frame (PPT, anim_html, Outro Sketch, or 1.0x time-synced screen recording)
             if kind == "ppt":
                 frame = apply_whiteboard_sheen(slides[cb_act["slide"]].copy(), t)
+            elif kind == "anim_html":
+                hpath = cb_act["html"]
+                if not os.path.isabs(hpath):
+                    hpath = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(script_json)), hpath))
+                rel_p = max(0.0, min(1.0, (t - mb_act["start"]) / max(0.05, mb_act["duration"])))
+                frame = anim_sess.render_frame(
+                    hpath,
+                    stage=int(cb_act.get("stage", 0)),
+                    stage_progress=rel_p,
+                    global_t=t,
+                    theme=cb_act.get("theme", "dark"),
+                    state=cb_act.get("state"),
+                )
             elif kind == "outro_sketch":
                 rel_p = (t - mb_act["start"]) / max(0.1, mb_act["duration"])
                 frame = render_outro_sketch_frame(outro_layouts[cb_act["id"]], rel_p, t, W=W, H=H)
@@ -522,6 +555,8 @@ def compose_v2(script_json: str, manifest_json: str, out_mp4: str, dump_frames_d
             if (f_idx + 1) % (fps * 15) == 0:
                 print(f"  Progress: {f_idx + 1}/{total_frames} frames ({100*(f_idx+1)/total_frames:.1f}%)", flush=True)
     finally:
+        if anim_sess is not None:
+            anim_sess.close()
         proc.stdin.close()
         proc.wait()
         for st in caps.values():

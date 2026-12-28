@@ -902,14 +902,72 @@ def synth_whoosh_sfx(sr: int = 48000, dur: float = 0.28) -> np.ndarray:
     return np.stack([sig, sig], axis=1)
 
 
+def synth_focus_in_chime(sr: int = 48000) -> np.ndarray:
+    """Warm, classy dual-note glass/marimba notification cue when a focus card glides in (-14dB)."""
+    dur = 0.28
+    n = int(sr * dur)
+    t = np.linspace(0, dur, n, dtype=np.float32)
+    s1 = (np.sin(2.0 * np.pi * 784.0 * t) + 0.28 * np.sin(2.0 * np.pi * 1568.0 * t)) * np.exp(-t * 22.0) * np.minimum(1.0, t / 0.006)
+    t2 = np.maximum(0.0, t - 0.055)
+    m2 = (t >= 0.055).astype(np.float32)
+    s2 = m2 * (np.sin(2.0 * np.pi * 1046.5 * t2) + 0.22 * np.sin(2.0 * np.pi * 2093.0 * t2)) * np.exp(-t2 * 18.0) * np.minimum(1.0, t2 / 0.006)
+    sig = 0.65 * s1 + 0.85 * s2
+    sig = sig / (np.max(np.abs(sig)) + 1e-6) * 0.16
+    return np.stack([sig, sig], axis=1)
+
+
+def synth_focus_out_soft(sr: int = 48000) -> np.ndarray:
+    """Ultra-soft airy release breath when a focus card glides out (-23dB)."""
+    dur = 0.20
+    n = int(sr * dur)
+    t = np.linspace(0, dur, n, dtype=np.float32)
+    freq = 680.0 - 220.0 * (t / dur)
+    phase = 2.0 * np.pi * np.cumsum(freq) / sr
+    env = (np.maximum(0.0, np.sin(np.pi * (t / dur))) ** 1.6) * np.exp(-t * 8.0)
+    sig = np.sin(phase) * env
+    sig = sig / (np.max(np.abs(sig)) + 1e-6) * 0.065
+    return np.stack([sig, sig], axis=1)
+
+
+def synth_radar_ping(sr: int = 48000) -> np.ndarray:
+    """Subtle clean sonar lock ping (-17dB)."""
+    dur = 0.22
+    n = int(sr * dur)
+    t = np.linspace(0, dur, n, dtype=np.float32)
+    sig = (np.sin(2.0 * np.pi * 1318.5 * t) + 0.2 * np.sin(2.0 * np.pi * 2637.0 * t)) * np.exp(-t * 20.0) * np.minimum(1.0, t / 0.004)
+    sig = sig / (np.max(np.abs(sig)) + 1e-6) * 0.12
+    return np.stack([sig, sig], axis=1)
+
+
+def synth_verdict_chime(sr: int = 48000, rising: bool = True) -> np.ndarray:
+    """Crisp resonant verdict/convergence chime (-14.5dB)."""
+    dur = 0.34
+    n = int(sr * dur)
+    t = np.linspace(0, dur, n, dtype=np.float32)
+    freqs = (523.25, 659.25, 1046.5) if rising else (587.33, 880.0, 1174.66)
+    sig = np.zeros(n, dtype=np.float32)
+    for idx, f in enumerate(freqs):
+        dt = idx * 0.04
+        tt = np.maximum(0.0, t - dt)
+        mm = (t >= dt).astype(np.float32)
+        sig += mm * np.sin(2.0 * np.pi * f * tt) * np.exp(-tt * 15.0) * np.minimum(1.0, tt / 0.005)
+    sig = sig / (np.max(np.abs(sig)) + 1e-6) * 0.15
+    return np.stack([sig, sig], axis=1)
+
+
 def mix_foley_into_audio(base_wav: np.ndarray, sr: int, events: list[tuple[float, str]]) -> np.ndarray:
-    """Overlay marker/pop/click/whoosh SFX at specified timestamps (in seconds) onto stereo audio."""
+    """Overlay marker/pop/click/whoosh/focus/verdict SFX at specified timestamps (in seconds) onto stereo audio."""
     out = base_wav.astype(np.float32).copy()
     bank = {
         "stroke": synth_marker_swoosh(sr),
         "pop": synth_badge_pop(sr),
         "click": synth_click_sfx(sr),
         "whoosh": synth_whoosh_sfx(sr),
+        "focus_in": synth_focus_in_chime(sr),
+        "focus_out": synth_focus_out_soft(sr),
+        "radar": synth_radar_ping(sr),
+        "verdict_red": synth_verdict_chime(sr, rising=False),
+        "verdict_blue": synth_verdict_chime(sr, rising=True),
     }
     for t_sec, kind in events:
         sfx = bank.get(kind, bank["stroke"])

@@ -22,11 +22,23 @@
 ### 4. 清爽白板手绘风结尾总结（随口播 1:1 逐步绘出 + 悬浮笔尖 + 高亮关键词字幕）
 ![清爽白板手绘风结尾总结](./docs/images/demo_outro_whiteboard.jpg)
 
+### 5. 宽屏暗夜圆角算法原理动画：KNN 矢量决策边界 + 放大版无斜纹动效重点提示卡
+![KNN 矢量决策边界与动效重点提示](./docs/images/demo_knn_anim.jpg)
+
+### 6. 宽屏暗夜圆角算法原理动画：线性回归最小二乘误差面积 + 梯度下降损失谷底寻优
+![线性回归梯度下降动态拟合](./docs/images/demo_lr_anim.jpg)
+
 ---
 
 ## 核心特性
 
-- **8–10 秒零样本本地语音克隆 + 单句内容哈希缓存（完全离线）**：基于 `SWivid/F5-TTS (F5TTS_v1_Base)` + `Vocos`，支持 `spoken` / `text` 字幕口播分离；内置 `<work_dir>/line_cache/<sha256>.wav` 单句哈希缓存——修改 1 句多音字仅重合成该句（~3s）且未改句子 100% 比特不变，全命中时跳过 CUDA 启动仅需 ~2s。
+- **口播韵律停顿控制 + 内联多音字拼音直通覆写（`voice_cloner.py`）**：
+  - 在 `spoken` 中按句意标注 `/`（轻顿 `0.16s`）、`//`（中顿 `0.34s`）、`///`（长顿 `0.55s`）或 `[p:秒]`，引擎自动按意群分段合成并按**真实活跃音节时长校准**，彻底解决 F5-TTS 词内随机停顿（如把“已有”拆成“已｜有”）；
+  - 高危多音字直接内联标注 `字[pinyin]`（如 `五行[hang2]代码`、`弹[tan2]出窗口`、`去重[chong2]`、`转为[wei2]`），直通注入 F5-TTS `vocab.txt` 标准 `TONE3` token，零别字黑科技、字幕永不泄漏；
+  - 支持 `--voice-profile new_teacher` 高保真音色预设（`cfg_strength=2.8`、`nfe_step=64`、`speed=0.94` + 4 频段温暖音色匹配 EQ）与 `<work_dir>/line_cache/<sha256>.wav` 单句哈希缓存。
+- **宽屏暗夜圆角算法原理动画引擎（`kind: "anim_html"` · `anim_renderer.py` + `anim_kit.js`）**：
+  - 零 Node.js / Manim / LaTeX 重依赖，纯 Python + Windows 原生 Chrome/Edge CDP 确定性帧锁渲染，内置 3 秒 `--stills` 渲染前视觉自检；
+  - 统一招牌视觉标准：极简白板大背景 + `1480×824` 暗夜圆角展示窗 + 1:1 全宽舞台 + 矢量 Marching Squares 平滑边界 + 放大版无斜纹动效重点卡片（入场弹性滑入+光波扩散+双音提示音，出场柔和滑出）+ `0.30s` 叠化衔接白板手绘速记结尾。
 - **渲染前一键体检工具（`preflight_audit.py`）**：在耗费 GPU 配音/渲染前自动拦截 5 类高频缺陷——`pypinyin` 中文多音字（如 `弹窗`/`行`/`重`/`为`）、短英文词与 CLI 符号陷阱、字幕防泄露同音字、`bdur/sdur` 同步偏移以及源视频真实 ROI 帧差稳定性预演。
 - **精品微课白板视觉 & 纯净教学声场引擎（`whiteboard_fx.py`）**：
   - 缓慢柔和聚光（`spotlight`，0.5s 缓入缓出呼吸感压暗，紧贴弹窗节奏、无放大镜遮挡）；

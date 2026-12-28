@@ -59,7 +59,16 @@
    - 尽量避免 `bdur > sdur + 1.5s`（`preflight_audit.py --manifest` 会自动预警尾部静帧时长）。
 5. **顶部胶囊避让防遮挡**：浏览器右上角有下载浮窗或窗口操作区时，给 `step_pill` 设 `"pos": "tl"` 挪至左上角。
 6. **终端与代码块规范**：终端划重点一律用 `match_highlights`（±0px 自动测框）；代码块 `code_file` 必须直读完整 `.py` 源码；替换新 PPT 页必先看图并重置旧 `annotations`。
-7. **Windows 环境与 GPU 规范**：
+7. **口播韵律停顿与内联多音字精准标注规范（彻底防词内错停与多音字误读）**：
+   - **停顿控制**：在 `spoken` 中按语义意群标注 `/`（轻顿 `0.16s`）、`//`（中顿 `0.34s`）、`///`（长顿 `0.55s`）或 `[p:秒]`；每个意群保持 4–18 字，避免整段 >20 字无停顿让 F5-TTS 在词内（如“已｜有”）随机塞空白，也避免 <3 字超短碎片触发拖音；
+   - **内联拼音覆写**：遇到高危多音字直接在字后写 `TONE3` 拼音（如 `五行[hang2]代码`、`弹[tan2]出窗口`、`去重[chong2]`、`转为[wei2]`），`voice_cloner.py` 直通注入 F5-TTS `vocab.txt` token，`preflight_audit.py` 自动校验合法性并拦截标注泄漏到 `text` 字幕；
+   - **新教师高保真音色预设**：使用 `--voice-profile new_teacher`（`cfg_strength=2.8`、`nfe_step=64`、`speed=0.94` + 4 频段温暖音色匹配 EQ）对齐录棚干声频谱。
+8. **宽屏圆角算法动画（`kind: "anim_html"`）制作与视觉避坑规范**：
+   - 统一引入 `/kit/anim_kit.js`：清爽白板大背景 + `1480×824` 暗夜圆角展示窗 + 1:1 全宽舞台（不留无效空白边栏）；
+   - 连续边界/等值线必须用 `AnimKit.drawMarchingSquaresContour` 矢量绘制（严禁低分辨率像素锯齿）；
+   - 侧边重点卡片保持 `432–436px` 宽、纯白雾面无斜向反光条、带呼吸脉冲 `重点提示 · TAG` 徽章与 `inDur≈0.042` / `outDur≈0.032` 丝滑入出场动效，并通过 `sfx_marks` 同步配 `focus_in` / `focus_out` 轻柔提示音；
+   - **渲染前必跑 3 秒 `--stills` 视觉自检**：确认零点位遮挡、零文字压边、公式数值与口播小数位 100% 严格一致后再全片渲染。
+9. **Windows 环境与 GPU 规范**：
    - 显式调用含 `cv2`/`torch`/`f5_tts` 的 Python 解释器；
    - OpenCV 读写中文路径一律用 `np.fromfile` + `cv2.imdecode` / `cv2.imencode(...).tofile(...)`；
    - PowerShell 5.1 禁用 `&&`/`||`（用 `;` + `$LASTEXITCODE`），复杂脚本写 `.py` 文件执行；

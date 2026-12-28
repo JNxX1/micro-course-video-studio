@@ -27,11 +27,26 @@ except ImportError:
 POLY_WATCH = set("弹行重为长调切着差参露模")
 # Known bad pinyin readings in instructional IT contexts
 BAD_POLY_PATTERNS = [
-    (r"弹[窗出]", "dan4", "弹窗/弹出易误读为4声 dàn，spoken 建议改用「坛窗/坛出」或「打开/出现」"),
-    (r"(这一行|行首|逐行|每行|代码行)", "xing2", "表行列的「行」易误读为 xíng，spoken 建议改写为「航」"),
-    (r"(去重|重叠|重复)", "zhong4", "表重复的「重」易误读为 zhòng，spoken 建议改写为「崇」"),
-    (r"(整合为|跃升为|切换为|改为)", "wei4", "「为」易误读为4声 wèi，spoken 建议改写为「成为/换成」"),
+    (r"弹[窗出]", "dan4", "弹窗/弹出易误读为4声 dàn，spoken 请标注「弹[tan2]窗/弹[tan2]出」"),
+    (r"(这一行|几行|五行|三行|两行|单行|多行|行首|逐行|每行|代码行)", "xing2", "表行列的「行」易误读为 xíng，spoken 请标注「行[hang2]」"),
+    (r"(去重|重叠|重复)", "zhong4", "表重复的「重」易误读为 zhòng，spoken 请标注「重[chong2]」"),
+    (r"(整合为|跃升为|切换为|改为|转为)", "wei4", "「为」易误读为4声 wèi，spoken 请标注「为[wei2]」或改用「成为/换成」"),
 ]
+
+_PINYIN_TAG_RE = re.compile(r"([\u4e00-\u9fff])\[([a-z]+[1-5])\]")
+_PAUSE_MARK_RE = re.compile(r"(\[p:\s*\d+(?:\.\d+)?\s*\]|///|//|/)")
+
+
+def _load_f5_vocab() -> set[str]:
+    models_root = os.environ.get(
+        "MCVS_MODELS_DIR",
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models"),
+    )
+    vp = os.path.join(models_root, "f5tts", "vocab.txt")
+    if os.path.exists(vp):
+        with open(vp, "r", encoding="utf-8") as f:
+            return set(f.read().splitlines())
+    return set()
 
 # Risky short English words & CLI flags in spoken
 RISKY_EN_WORDS = {
@@ -61,46 +76,73 @@ def audit_script(script_path: str, manifest_path: str | None = None, check_roi: 
 
     print(f"=== PREFLIGHT AUDIT: {os.path.basename(script_path)} ===")
 
-    # 1. Text / Spoken / Polyphone / English Trap / Subtitle Hygiene Audit
-    print("\n[1/4] Polyphone, English-Term & Subtitle Hygiene Check")
+    # 1. Text / Spoken / Polyphone / Prosody / English Trap / Subtitle Hygiene Audit
+    print("\n[1/4] Polyphone, Prosody, English-Term & Subtitle Hygiene Check")
+    f5_vocab = _load_f5_vocab()
     for blk in cfg.get("blocks", []):
         bid = blk["id"]
         for i, item in enumerate(blk.get("lines", [])):
             text = item["text"] if isinstance(item, dict) else item
             spoken = item.get("spoken", text) if isinstance(item, dict) else item
 
-            # Hard FAIL: phonetic hack leaked into visible subtitle text
+            # Hard FAIL: phonetic hack or prosody/pinyin markup leaked into visible subtitle text
             for hack in SUBTITLE_LEAK_HACKS:
                 if hack in text:
                     fails.append(f"[SUBTITLE-LEAK] {bid}#{i}: 字幕 text 含口播同音字「{hack}」 -> {text}")
+            if _PINYIN_TAG_RE.search(text) or re.search(r"(\[p:\s*\d|///|//|\s/\s)", text):
+                fails.append(f"[MARKUP-LEAK] {bid}#{i}: 字幕 text 含停顿/拼音标注符号 -> {text}")
+
+            # Validate inline [pinyin] tags against F5-TTS vocab.txt
+            for pm in _PINYIN_TAG_RE.finditer(spoken):
+                py_tok = pm.group(2)
+                if f5_vocab and py_tok not in f5_vocab:
+                    fails.append(f"[BAD-PINYIN] {bid}#{i}: 拼音标注「{pm.group(0)}」不在 F5-TTS vocab.txt 中")
+
+            # Check prosody phrase lengths between /, //, ///, [p:x]
+            phrases = [p.strip() for p in _PAUSE_MARK_RE.split(spoken) if p and not _PAUSE_MARK_RE.fullmatch(p)]
+            for pi, ph in enumerate(phrases):
+                ph_clean = _PINYIN_TAG_RE.sub(r"\1", ph)
+                ph_len = len(re.findall(r"[\u4e00-\u9fffA-Za-z0-9]", ph_clean))
+                if ph_len > 20:
+                    warns.append(f"[LONG-PHRASE] {bid}#{i} seg#{pi}: 意群偏长({ph_len}字 > 20)，建议用 `/` 或 `//` 标注停顿防词内错停 -> {ph_clean}")
+                elif 0 < ph_len < 3:
+                    warns.append(f"[TINY-PHRASE] {bid}#{i} seg#{pi}: 意群过短({ph_len}字 < 3)，建议与相邻意群合并防拖音 -> {ph_clean}")
+
+            # Strip [pinyin] & pause markers for raw token checks
+            spoken_plain = _PAUSE_MARK_RE.sub(" ", _PINYIN_TAG_RE.sub(r"\1", spoken))
 
             # Hard FAIL: raw CLI flags (--xxx or -x) inside spoken
-            flag_m = re.findall(r"(?:^|\s)(--[A-Za-z0-9_-]+|-[A-Za-z]\b)", spoken)
+            flag_m = re.findall(r"(?:^|\s)(--[A-Za-z0-9_-]+|-[A-Za-z]\b)", spoken_plain)
             if flag_m:
                 fails.append(f"[CLI-FLAG] {bid}#{i}: spoken 含未转写命令行参数 {flag_m}（易读成减号），请改为「双杠/杠」")
 
             # WARN: risky short English acronyms in spoken
-            en_tokens = re.findall(r"[A-Za-z0-9_]+", spoken)
+            en_tokens = re.findall(r"[A-Za-z0-9_]+", spoken_plain)
             for tok in en_tokens:
                 low = tok.lower()
                 if low in RISKY_EN_WORDS:
                     warns.append(f"[EN-TRAP] {bid}#{i}: spoken 含「{tok}」({RISKY_EN_WORDS[low]})")
 
-            # WARN: long spoken sentence or 4+ digit numbers
-            cn_len = len(re.findall(r"[\u4e00-\u9fffA-Za-z0-9]", spoken))
-            if cn_len > 45:
-                warns.append(f"[LONG-LINE] {bid}#{i}: spoken 偏长({cn_len}字 > 45)，建议拆分防 F5-TTS 口吃")
-            if re.search(r"\d{4,}", spoken):
-                warns.append(f"[BIG-NUM] {bid}#{i}: spoken 含4位以上数字，注意拆短句或中文读法防口吃 -> {spoken}")
+            # WARN: isolated single-letter Q/X/Y variable in Chinese spoken clause
+            if re.search(r"[\u4e00-\u9fff]\s*[Qq]\b", spoken_plain):
+                warns.append(f"[SINGLE-LETTER-Q] {bid}#{i}: spoken 含孤立字母 Q（易读成「扣」），建议改用「待测新点/目标点」")
 
-            # Polyphone check with pypinyin
+            # WARN: long spoken sentence or 4+ digit numbers
+            cn_len = len(re.findall(r"[\u4e00-\u9fffA-Za-z0-9]", spoken_plain))
+            if cn_len > 52:
+                warns.append(f"[LONG-LINE] {bid}#{i}: spoken 总长偏长({cn_len}字 > 52)，建议拆分防 F5-TTS 口吃")
+            if re.search(r"\d{4,}", spoken_plain):
+                warns.append(f"[BIG-NUM] {bid}#{i}: spoken 含4位以上数字，注意拆短句或中文读法防口吃 -> {spoken_plain}")
+
+            # Polyphone check with pypinyin (skip characters already explicitly annotated with [pinyin]!)
             if HAS_PYPINYIN:
+                spoken_no_annotated = _PINYIN_TAG_RE.sub("〇", spoken)
                 for pat, bad_py, hint in BAD_POLY_PATTERNS:
-                    for m in re.finditer(pat, spoken):
+                    for m in re.finditer(pat, spoken_no_annotated):
                         seg = m.group(0)
                         pys = [p[0] for p in pinyin(seg, style=Style.TONE3)]
                         if bad_py in pys or "弹窗" in seg or "弹出" in seg:
-                            fails.append(f"[POLYPHONE] {bid}#{i}: spoken 含「{seg}」({pys}) -> {hint}")
+                            fails.append(f"[POLYPHONE] {bid}#{i}: spoken 含未标注多音字「{seg}」({pys}) -> {hint}")
 
     # 2. Structural & Timeline Bounds Check
     print("[2/4] Block & Annotation Bounds Check")
@@ -119,6 +161,21 @@ def audit_script(script_path: str, manifest_path: str | None = None, check_roi: 
                 if "src_t0" in a and "src_t1" in a:
                     if float(a["src_t1"]) < float(a["src_t0"]):
                         fails.append(f"[ANNOT-TIME] {bid} annot#{ai}: src_t1 < src_t0")
+        elif blk.get("kind") == "anim_html":
+            hpath = blk.get("html", "")
+            if not hpath:
+                fails.append(f"[ANIM-HTML] {bid}: anim_html 块缺少 html 路径")
+            else:
+                resolved = hpath if os.path.isabs(hpath) else os.path.join(os.path.dirname(os.path.abspath(script_path)), hpath)
+                if not os.path.exists(resolved):
+                    fails.append(f"[ANIM-HTML] {bid}: 找不到动画 HTML 文件 {resolved}")
+                else:
+                    htxt = open(resolved, "r", encoding="utf-8", errors="ignore").read()
+                    if "renderAt" not in htxt:
+                        fails.append(f"[ANIM-HTML] {bid}: {os.path.basename(resolved)} 未定义 window.renderAt 合约函数")
+            th = blk.get("theme", "dark")
+            if th not in ("light", "dark"):
+                fails.append(f"[ANIM-THEME] {bid}: theme={th} 非法，仅支持 light 或 dark")
 
     # 3. Audio-Video Sync Check (if manifest exists)
     if manifest_path and os.path.exists(manifest_path):

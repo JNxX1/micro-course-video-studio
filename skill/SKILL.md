@@ -16,8 +16,9 @@ description: >-
 1. **用户提供了原始录屏视频**（单段或多段均可）：
    - **默认以录屏为主线全自动精修（`compose_v2.py`）**：先调用 `inspect_video.py --mode grid` 看清录屏内容 → **重点以 1s 粒度排查每段下载/操作尾段**，彻底剔除切屏、看文档、UAC 黑屏、报错页、个人隐私页及「点击下载后又点取消(`×`/已取消)」片段 → **双核对教材 Word 与实录真实点击**后编写口播与脚本 → 用 `--mode ruler` 实测白板框选、聚光与点击波纹坐标 → 经 `preflight_audit.py` 体检后配音渲染。
    - **人声兜底**：优先复用已有降噪干声 `ref_voice_clean.wav`；无缓存时若录屏含清晰原声则截取 8–10 秒降噪；仅完全无参考音色时向用户索要 8–10 秒干声。
-2. **用户未提供录屏**（仅提供 PPT / Word / 代码或数据文件）：
-   - **纯命令行 / Python / Git 类** → 本机建隔离环境真跑代码采集真实输出，走 `compose_auto.py` 零录屏全自动出片。
+2. **用户未提供录屏**（仅提供 PPT / Word / 代码或数据文件，或讲解抽象算法/机器学习原理）：
+   - **算法/深度学习/机器学习原理讲解** → 走 **`kind: "anim_html"` 宽屏圆角原理动画引擎**（清爽极简白板大背景 + `1480×824` 暗夜圆角展示窗 + `scripts/anim_kit.js` + 放大版无斜纹动效重点卡片 + `outro_sketch` 白板三步速记），先跑 `anim_renderer.py --stills` 3 秒全阶段视觉自检再合片。
+   - **纯命令行 / Python / Git 类** → 本机建隔离环境真跑代码采集真实输出，走 `compose_auto.py` 零录屏全自动出片（支持与 `anim_html` 无缝混排）。
    - **需扫码 / 网页登录或图形向导类** → 为用户输出「2 分钟静音无字幕录屏清单」，待录完后按分支 1 全自动精修。
 
 ## 1. 环境与输入检查（启动前必做）
@@ -50,21 +51,29 @@ python ./scripts/export_ppt.py <slides.pptx> <out_ppt_dir> 1,2,3,4
    ```
 
 ### Step 3：编写课程脚本 JSON 并执行渲染前一键体检（Preflight Audit）
-编写 JSON 后**先运行体检**（拦截多音字、英文缩写陷阱、字幕泄露出音字与源视频 ROI 漂移）：
+编写 JSON 后**先运行体检**（拦截多音字、停顿粒度、拼音 vocab 合法性、字幕泄漏与源视频 ROI 漂移）：
 ```bash
 python ./scripts/preflight_audit.py --script <course.json>
 ```
-确认 `0 FAIL` 且处理完所有 `ROI-SHIFT` 预警后再进入配音。
+若包含 `anim_html` 动画块，先用 3 秒静态帧 CLI 做渲染前视觉自检：
+```bash
+python ./scripts/anim_renderer.py --html <scene.html> --stages 0,1,2,3,4 --progress 0.72 --out <stills_dir>
+```
+确认 `0 FAIL` 且全部关键帧零重叠后再进入配音。
 
-### Step 4：本地克隆配音（内置单句内容哈希缓存 + 同步校验）
+### Step 4：本地克隆配音（韵律停顿 + 内联多音字 + 单句内容哈希缓存）
 ```bash
 python ./scripts/voice_cloner.py \
   --script <course.json> \
   --work-dir <work_dir> \
   --reuse-ref <clean_9s_voice.wav> \
-  --speed 0.96 --sent-pause 0.45 --sec-pause 0.75
+  --voice-profile new_teacher
 ```
-- **智能缓存**：按 `(ref, spoken, speed)` 哈希缓存每句 `.wav` 于 `<work_dir>/line_cache/`。修改单句仅重合成该句（~3s）且未改句子 100% 比特不变；全命中时跳过 CUDA 启动（<2s）；加 `--no-cache` 可强制全量重合成。严禁并发启动两个 GPU F5-TTS 进程。
+- **韵律停顿与多音字精准控制（核心能力）**：
+  - 在 `spoken` 中直接按句意标注停顿：`/`（轻顿 `0.16s`，意群边界）、`//`（中顿 `0.34s`，分句）、`///`（长顿 `0.55s`，强调）或 `[p:0.25]`（自定义秒数），由 `voice_cloner.py` 按意群分段合成并按真实音节数校准时长，彻底杜绝词内随机停顿（如“已｜有”断裂）；
+  - 多音字直接内联标注 `字[pinyin]`（如 `五行[hang2]代码`、`弹[tan2]出窗口`、`去重[chong2]`、`转为[wei2]`），直通注入 F5-TTS `TONE3` token，零别字黑科技、永不泄漏到画面字幕 `text`；
+  - `--voice-profile new_teacher` 自动启用 `cfg_strength=2.8`、`nfe_step=64`、`speed=0.94` + 4 频段温暖音色匹配 EQ。
+- **智能缓存**：按 `(ref, spoken, speed, nfe, cfg, profile)` 哈希缓存每句 `.wav` 于 `<work_dir>/line_cache/`。修改单句仅重合成该句且未改句子 100% 比特不变；全命中时跳过 CUDA 启动；加 `--no-cache` 可强制全量重合成。严禁并发启动两个 GPU F5-TTS 进程。
 - **配音后双检查**：
   1. 跑带 `--manifest` 的同步体检：`python ./scripts/preflight_audit.py --script <course.json> --manifest <work_dir>/blocks_manifest.json --no-roi`；
   2. 对新增/修改块的 `<work_dir>/blocks/<block_id>.wav` 直接调用音频读取工具实听，确认零多音字、零吞音口吃后再渲染。
@@ -104,7 +113,8 @@ python ./scripts/voice_cloner.py \
 1. **`kind: "ppt"`**：`slide`, `step_pill`（支持 `"pos": "tl"|"tr"` 与 `"y"` 防遮挡）, `lines`, `annotations`
 2. **`kind: "video"`**（`compose_v2.py`）：`src_start`, `src_end`, 可选 `source_video`; 每条 `lines[]` 支持 `"at_src_t"` 锚定口播与可选 `"speed"` 微调；`annotations[]` 支持 `"src_t0"` / `"src_t1"` 与 `"group"` 绑定消隐
 3. **`kind: "outro_sketch"`**（`compose_v2.py` 清爽白板手绘结尾）：`tag`, `title`, `steps: [{"num":"1","color":"blue","hl_color":"yellow_hl","title":"...","bullets":[...],"cmd":"..."}]`, `next_label`, `next_title`, `lines`（随结尾口播一步一步手绘画出，自带悬浮笔尖与笔触音效）
-4. **`kind: "code"` / `"terminal"` / `"git_diagram"`**（`compose_auto.py`）：完整读盘源码滚动、`match_highlights` ±0px 自动测框、Git 四区白板动画
+4. **`kind: "anim_html"`**（`compose_auto.py` / `compose_v2.py` 宽屏圆角算法原理动画）：`html`（引入 `/kit/anim_kit.js` 并暴露 `window.renderAt(stage, stageProgress, globalT, state)`）, `stage`, `theme`(`"dark"`|` "light"`), `sfx_marks: [{"r": 0.24, "kind": "focus_in"}, {"r": 0.94, "kind": "focus_out"}]`（支持 `focus_in` / `focus_out` / `radar` / `verdict_red` / `verdict_blue`）
+5. **`kind: "code"` / `"terminal"` / `"git_diagram"`**（`compose_auto.py`）：完整读盘源码滚动、`match_highlights` ±0px 自动测框、Git 四区白板动画
 
 ### 标注类型与合法颜色（`annotations[]`）
 - **颜色**：`red` | `blue` | `green` | `orange` | `purple` | `cyan` | `gold` | `yellow_hl` | `mint_hl` | `pink_hl`
@@ -120,7 +130,7 @@ python ./scripts/voice_cloner.py \
 ## 4. 不可违背的质量铁律与验收门禁
 1. **真 1.0× 镜头 + 1080p CRF 14 + 纯净教学声场**：禁止破坏上下文的平移裁切；默认不加 BGM 保持纯净专业教学声场；逐句用 `at_src_t` 锚定点击，避免「话说完了还没点」。
 2. **口播字幕分离与 F5-TTS 防错铁律（`text` vs `spoken`）**：
-   - 字幕 `text` 永远保持教材规范用字，严禁泄露出音同音字；`spoken` 须规避多音字（`弹窗→坛窗`/`行→航`/`重→崇`/`整合为→整合成为`）、短英文词与 CLI 符号（`--flag→双杠`），详见 [避坑与双检手册](./references/qa_and_pitfalls.md)。
+   - 字幕 `text` 永远保持教材规范用字，严禁泄漏 `/`, `//`, `[hang2]`, `[p:0.3]` 或同音别字；`spoken` 统一使用 `/`、`//` 控制停顿粒度，并用 `字[pinyin]`（如 `弹[tan2]窗`、`行[hang2]`、`重[chong2]`、`为[wei2]`）精准指定多音字，详见 [避坑与双检手册](./references/qa_and_pitfalls.md)。
    - 必须先过 `preflight_audit.py` 并实听修改块 `.wav` 后再渲染。
 3. **录屏纯净度与教材双核对**：写文案前同时核对 Word 文档与真实录屏点击，绝不编造未执行的操作；严禁剪入桌面、Word、录屏浮窗、UAC 黑屏、报错页、个人邮箱手机号或「点下载后又点取消」画面。
 4. **标注坐标防偏移与防孤立**：面板拖拽/下拉展开/弹窗切换后，必须将 `src_t0` 设在画面彻底稳定之后；同组 `box`+`check`+`callout` 必须共用 `"group"`，渲染日志出现非预期 `[ROI-KILLED]` 须及时排查修复；换 PPT 页必清空重测旧坐标。

@@ -1,0 +1,243 @@
+{
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "subtitle_font_size": 40,
+  "subtitle_y_offset": 18,
+  "transition_dur": 0.3,
+  "voice_profile": "new_teacher",
+  "ref_clip": {
+    "wav": "./work/ref_voice_clean.wav",
+    "text": "现在我们来看一下，这个 Spark SQL，它自己的一个工作机制。它用来处理结构化数据的一个模块。"
+  },
+  "subtitle_highlights": [
+    {
+      "word": "线性回归",
+      "color": "cyan"
+    },
+    {
+      "word": "拟合直线",
+      "color": "yellow_hl"
+    },
+    {
+      "word": "残差",
+      "color": "red"
+    },
+    {
+      "word": "最小二乘法",
+      "color": "yellow_hl"
+    },
+    {
+      "word": "均方误差",
+      "color": "red"
+    },
+    {
+      "word": "梯度下降",
+      "color": "green"
+    },
+    {
+      "word": "最优直线",
+      "color": "green"
+    },
+    {
+      "word": "61.5 万",
+      "color": "yellow_hl"
+    }
+  ],
+  "blocks": [
+    {
+      "id": "lr01_scatter",
+      "kind": "anim_html",
+      "html": "linear_regression_scene.html",
+      "stage": 0,
+      "sfx_marks": [
+        {
+          "r": 0.24,
+          "kind": "focus_in"
+        },
+        {
+          "r": 0.94,
+          "kind": "focus_out"
+        }
+      ],
+      "lines": [
+        {
+          "text": "欢迎来到机器学习微课！今天用动画彻底搞懂线性回归原理",
+          "spoken": "欢迎来到机器学习微课 // 今天我们用直观动画 / 彻底搞懂经典的线性回归原理。"
+        },
+        {
+          "text": "横轴是房屋面积，纵轴是房价；面积越大房价整体越高，呈明显线性趋势",
+          "spoken": "横轴是房屋面积 / 纵轴是对应房价 // 可以看到 / 样本点整体沿斜上方分布 / 呈现明显的线性趋势。"
+        }
+      ]
+    },
+    {
+      "id": "lr02_residual",
+      "kind": "anim_html",
+      "html": "linear_regression_scene.html",
+      "stage": 1,
+      "sfx_marks": [
+        {
+          "r": 0.16,
+          "kind": "focus_in"
+        },
+        {
+          "r": 0.94,
+          "kind": "focus_out"
+        }
+      ],
+      "lines": [
+        {
+          "text": "我们先画一条初始拟合直线 y = wx + b，尝试去近似这些数据",
+          "spoken": "我们先随便画一条初始拟合直线 // 用斜率和截距两个参数 / 去近似描述这些数据点。"
+        },
+        {
+          "text": "每个真实点到直线的竖直距离叫做残差，初始直线偏平，误差很大",
+          "spoken": "每个真实点到直线的竖直落差 / 叫做残差 // 这条初始直线明显偏平 / 整体预测误差很大。"
+        }
+      ]
+    },
+    {
+      "id": "lr03_mse",
+      "kind": "anim_html",
+      "html": "linear_regression_scene.html",
+      "stage": 2,
+      "sfx_marks": [
+        {
+          "r": 0.18,
+          "kind": "focus_in"
+        },
+        {
+          "r": 0.94,
+          "kind": "focus_out"
+        }
+      ],
+      "lines": [
+        {
+          "text": "为了防止正负误差相互抵消，最小二乘法把每条残差平方成正方形面积",
+          "spoken": "为了防止正负误差相互抵消 // 最小二乘法把每条残差取平方 / 展开成一片片红色正方形面积。"
+        },
+        {
+          "text": "把所有正方形面积取平均就是均方误差 MSE，面积越小直线越准",
+          "spoken": "所有正方形面积取平均 / 就是均方误差 // 我们的核心目标 / 就是把这片总面积压到最小。"
+        }
+      ]
+    },
+    {
+      "id": "lr04_gd",
+      "kind": "anim_html",
+      "html": "linear_regression_scene.html",
+      "stage": 3,
+      "sfx_marks": [
+        {
+          "r": 0.22,
+          "kind": "focus_in"
+        },
+        {
+          "r": 0.56,
+          "kind": "verdict_blue"
+        },
+        {
+          "r": 0.94,
+          "kind": "focus_out"
+        }
+      ],
+      "lines": [
+        {
+          "text": "怎么找到最优直线？把损失看作山谷，用梯度下降沿斜坡一步步下山",
+          "spoken": "那怎么找到最优直线呢 // 把均方误差看成一座山谷 / 用梯度下降算法 / 沿着斜坡一步步走向谷底。"
+        },
+        {
+          "text": "随着参数不断更新，直线实时旋转对齐，误差正方形骤缩超九成！",
+          "spoken": "随着斜率与截距不断更新 // 拟合直线实时旋转对齐样本 / 误差正方形骤缩超过九成 / 稳稳收敛到最优解。"
+        }
+      ]
+    },
+    {
+      "id": "lr05_predict",
+      "kind": "anim_html",
+      "html": "linear_regression_scene.html",
+      "stage": 4,
+      "sfx_marks": [
+        {
+          "r": 0.26,
+          "kind": "focus_in"
+        },
+        {
+          "r": 0.34,
+          "kind": "verdict_blue"
+        },
+        {
+          "r": 0.94,
+          "kind": "focus_out"
+        }
+      ],
+      "lines": [
+        {
+          "text": "拿到这条最优直线后，输入任意新面积，都能瞬间预测出对应房价",
+          "spoken": "拿到这条最优直线以后 // 只要输入任意一套新房的面积 / 就能沿着直线瞬间预测出对应房价。"
+        },
+        {
+          "text": "比如输入 100 平方米，代入公式直接得出预测房价约 61.5 万元！",
+          "spoken": "比如输入一百平方米 // 代入公式计算 / 就能直接得出预测房价大约六十一点五万元。"
+        }
+      ]
+    },
+    {
+      "id": "lr06_outro",
+      "kind": "outro_sketch",
+      "tag": "本节白板速记 · 线性回归三步",
+      "title": "线性回归核心三步速记",
+      "next_label": "下节预告",
+      "next_title": "用五行 Python 代码跑通多元线性回归实战",
+      "steps": [
+        {
+          "num": "1",
+          "color": "blue",
+          "hl_color": "yellow_hl",
+          "title": "设线性模型",
+          "bullets": [
+            "用直线 y = wx + b 拟合趋势",
+            "w 控制斜率，b 控制截距",
+            "真实值与预测值之差为残差"
+          ],
+          "cmd": "y_hat = w * x + b"
+        },
+        {
+          "num": "2",
+          "color": "green",
+          "hl_color": "mint_hl",
+          "title": "最小二乘 MSE",
+          "bullets": [
+            "残差平方防正负相互抵消",
+            "几何直观 = 误差正方形面积",
+            "总面积越小代表拟合越精准"
+          ],
+          "cmd": "MSE = mean((y - y_hat)^2)"
+        },
+        {
+          "num": "3",
+          "color": "purple",
+          "hl_color": "pink_hl",
+          "title": "梯度下降寻优",
+          "bullets": [
+            "沿损失函数谷底方向更新参数",
+            "逐步收敛至全局最优斜率截距",
+            "代入新特征即可完成连续预测"
+          ],
+          "cmd": "LinearRegression().fit(X, y)"
+        }
+      ],
+      "lines": [
+        {
+          "text": "最后用三步回顾线性回归：设模型、算均方误差、梯度下降找最优",
+          "spoken": "最后用三步口诀 / 回顾一下线性回归 // 第一步设线性模型 / 第二步算均方误差 / 第三步梯度下降找最优。"
+        },
+        {
+          "text": "下节课我们直接用五行 Python 代码，亲手跑通多元线性回归实战！",
+          "spoken": "下节课我们直接打开编辑器 // 用五行[hang2] Python 代码 / 亲手跑通完整的多元线性回归实战。"
+        }
+      ]
+    }
+  ]
+}

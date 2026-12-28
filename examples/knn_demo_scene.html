@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>KNN Principle Animation · Micro-Course Video Studio</title>
+<style>
+@font-face { font-family: "NotoSC"; src: url("/fonts/NotoSansSC-VF.ttf") format("truetype"); font-weight: 100 900; }
+@font-face { font-family: "MathItalic"; src: url("/fonts/cambriai.ttf") format("truetype"); font-weight: 400; font-style: italic; }
+@font-face { font-family: "Mono"; src: url("/fonts/consola.ttf") format("truetype"); font-weight: 400; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: #F5F7FA; font-family: "NotoSC", "Microsoft YaHei", sans-serif; }
+canvas { display: block; width: 1920px; height: 1080px; }
+</style>
+<script src="/kit/anim_kit.js"></script>
+</head>
+<body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script>
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+const K = window.AnimKit;
+const C = K.PALETTE;
+
+// Full-bleed 1:1 true Euclidean plane (unit = 90px)
+const plane = new K.CoordPlane({ x0: 306, y0: 170, w: 1296, h: 675, minX: 0, maxX: 14.4, minY: 0, maxY: 7.5 });
+const UNIT = 90;
+const Q = { x: 7.2, y: 3.75 };
+const PTS = [
+  { id: 1,  cls: "B", x: 8.4,  y: 3.15, d: 1.34 },
+  { id: 2,  cls: "B", x: 6.1,  y: 2.65, d: 1.56 },
+  { id: 3,  cls: "A", x: 8.7,  y: 4.85, d: 1.86 },
+  { id: 4,  cls: "A", x: 5.0,  y: 5.05, d: 2.56 },
+  { id: 5,  cls: "A", x: 5.8,  y: 6.10, d: 2.74 },
+  { id: 6,  cls: "A", x: 8.4,  y: 6.45, d: 2.95 },
+  { id: 7,  cls: "B", x: 9.5,  y: 1.55, d: 3.18 },
+  { id: 8,  cls: "A", x: 3.1,  y: 5.95, d: 4.65 },
+  { id: 9,  cls: "B", x: 11.4, y: 1.85, d: 4.61 },
+  { id: 10, cls: "B", x: 11.7, y: 4.25, d: 4.53 },
+];
+
+// Precompute K=3 and K=7 smooth KNN scalar fields ONCE at load
+const GW = 220, GH = 115;
+function buildField(kVal) {
+  const ds = new Array(PTS.length);
+  const raw = new Float32Array(GW * GH);
+  for (let y = 0; y < GH; y++) {
+    const wy = plane.maxY - ((y + 0.5) / GH) * plane.maxY;
+    for (let x = 0; x < GW; x++) {
+      const wx = ((x + 0.5) / GW) * plane.maxX;
+      for (let i = 0; i < PTS.length; i++) {
+        const dx = wx - PTS[i].x, dy = wy - PTS[i].y;
+        ds[i] = { d2: dx * dx + dy * dy, cls: PTS[i].cls };
+      }
+      ds.sort((a, b) => a.d2 - b.d2);
+      let rc = 0;
+      for (let j = 0; j < kVal; j++) if (ds[j].cls === "B") rc++;
+      raw[y * GW + x] = rc / kVal;
+    }
+  }
+  let sm = new Float32Array(GW * GH);
+  for (let i = 0; i < GW * GH; i++) sm[i] = raw[i] >= 0.5 ? 1.0 : 0.0;
+  for (let pass = 0; pass < 3; pass++) {
+    const nxt = new Float32Array(GW * GH);
+    for (let y = 0; y < GH; y++) {
+      for (let x = 0; x < GW; x++) {
+        let s = 0, c = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          const yy = Math.max(0, Math.min(GH - 1, y + dy));
+          for (let dx = -1; dx <= 1; dx++) {
+            const xx = Math.max(0, Math.min(GW - 1, x + dx));
+            s += sm[yy * GW + xx]; c++;
+          }
+        }
+        nxt[y * GW + x] = s / c;
+      }
+    }
+    sm = nxt;
+  }
+  return { raw, sm };
+}
+const FIELD_K3 = buildField(3);
+const FIELD_K7 = buildField(7);
+const _bc = document.createElement("canvas");
+_bc.width = GW; _bc.height = GH;
+const _bx = _bc.getContext("2d");
+const _bimg = _bx.createImageData(GW, GH);
+
+function drawMorphingBoundary(blend, opacity) {
+  if (opacity <= 0.005) return;
+  const d = _bimg.data;
+  const fld = new Float32Array(GW * GH);
+  for (let i = 0; i < GW * GH; i++) {
+    const vRaw = K.lerp(FIELD_K3.raw[i], FIELD_K7.raw[i], blend);
+    const vSm = K.lerp(FIELD_K3.sm[i], FIELD_K7.sm[i], blend);
+    fld[i] = vSm;
+    const red = vSm >= 0.5;
+    const m = Math.abs(vRaw - 0.5) * 2;
+    const a = (0.085 + 0.075 * m) * opacity;
+    const o = i * 4;
+    d[o] = red ? 251 : 56;
+    d[o + 1] = red ? 113 : 189;
+    d[o + 2] = red ? 133 : 248;
+    d[o + 3] = Math.round(255 * a);
+  }
+  _bx.putImageData(_bimg, 0, 0);
+  ctx.save();
+  K.roundRect(ctx, plane.x0, plane.y0, plane.w, plane.h, 14);
+  ctx.clip();
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(_bc, plane.x0, plane.y0, plane.w, plane.h);
+  K.drawMarchingSquaresContour(ctx, fld, GW, GH, plane, opacity, 0.5);
+  ctx.restore();
+}
+
+function drawQueryTarget(cx, cy, r, mode, globalT, shockP) {
+  if (r <= 0.5) return;
+  const col = mode === "B" ? C.coral : mode === "A" ? C.cyan : C.gold;
+  const glw = mode === "B" ? C.coralGlow : mode === "A" ? C.cyanGlow : C.goldGlow;
+  const fill = mode === "B" ? "#F43F5E" : mode === "A" ? "#0EA5E9" : "#F59E0B";
+  const txt = mode === "B" ? "B" : mode === "A" ? "A" : "Q";
+
+  const breathe = 0.5 + 0.5 * Math.sin(globalT * 3.8);
+  ctx.save();
+  const rg = ctx.createRadialGradient(cx, cy, r * 0.2, cx, cy, r * (3.6 + 0.5 * breathe));
+  rg.addColorStop(0, col); rg.addColorStop(0.32, glw); rg.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = rg;
+  ctx.beginPath(); ctx.arc(cx, cy, r * (3.6 + 0.5 * breathe), 0, Math.PI * 2); ctx.fill();
+
+  if (shockP > 0 && shockP < 1) {
+    ctx.save();
+    ctx.strokeStyle = col; ctx.lineWidth = 4.5 * (1 - shockP); ctx.globalAlpha = 0.85 * (1 - shockP);
+    ctx.beginPath(); ctx.arc(cx, cy, r + shockP * 92, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.save();
+  ctx.translate(cx, cy); ctx.rotate(globalT * 0.45);
+  ctx.strokeStyle = col; ctx.lineWidth = 2.2; ctx.globalAlpha = 0.68;
+  const t0 = r + 7, t1 = r + 18;
+  ctx.beginPath();
+  ctx.moveTo(-t1, 0); ctx.lineTo(-t0, 0); ctx.moveTo(t0, 0); ctx.lineTo(t1, 0);
+  ctx.moveTo(0, -t1); ctx.lineTo(0, -t0); ctx.moveTo(0, t0); ctx.lineTo(0, t1);
+  ctx.stroke();
+  ctx.globalAlpha = 0.36; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(0, 0, r + 12, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = fill; ctx.fill();
+  ctx.strokeStyle = "#FFFFFF"; ctx.lineWidth = 3.6; ctx.stroke();
+
+  ctx.fillStyle = "#FFFFFF"; ctx.font = '900 22px "Mono", monospace';
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText(txt, cx, cy + 1);
+  ctx.restore();
+}
+
+function drawLegend() {
+  const lx = plane.x0 + plane.w - 375, ly = plane.y0 - 24;
+  ctx.save();
+  ctx.font = '700 16px "NotoSC", sans-serif'; ctx.textBaseline = "middle";
+  K.drawGlowingCircle(ctx, lx, ly, 7.5, "#0EA5E9", C.cyanGlow, "#E0F2FE", false);
+  ctx.fillStyle = C.cyan; ctx.fillText("蓝类 A", lx + 16, ly);
+  K.drawGlowingDiamond(ctx, lx + 110, ly, 7.5, "#F43F5E", C.coralGlow, "#FFE4E6", false);
+  ctx.fillStyle = C.coral; ctx.fillText("红类 B", lx + 126, ly);
+  ctx.beginPath(); ctx.arc(lx + 224, ly, 8, 0, Math.PI * 2); ctx.fillStyle = C.gold; ctx.fill();
+  ctx.fillStyle = C.gold; ctx.fillText("待测样本 Q", lx + 240, ly);
+  ctx.restore();
+}
+
+window.renderAt = function (stage, p, globalT) {
+  p = K.clamp(p);
+  const labels = [
+    "阶段 1 · 特征空间与待测样本",
+    "阶段 2 · 欧氏距离逐点测算",
+    "阶段 3 · 雷达扫圆锁定 K = 3",
+    "阶段 4 · 多数表决实时投票",
+    "阶段 5 · K = 7 边界推移反转",
+  ];
+  const captions = [
+    "Feature Space · Full-Width 2D Euclidean Stage",
+    "Distance Metric · Pythagorean Δx / Δy Readout",
+    "Neighborhood Scan · K = 3 Sonar Lock",
+    "Majority Voting · Energy Arcs & Verdict",
+    "Decision Boundary · K = 3 → K = 7 Territory Shift",
+  ];
+  K.drawWhiteboardHeader(ctx, { stage, totalStages: 5, p, courseTitle: "K 近邻算法原理（KNN）", stageLabel: labels[stage] });
+  K.beginCinemaWindow(ctx, captions[stage]);
+
+  let boundBlend = 0, boundAlpha = 0;
+  if (stage === 4) {
+    boundAlpha = K.easeOutCubic(K.clamp(p / 0.14));
+    boundBlend = K.easeInOutCubic(K.clamp((p - 0.14) / 0.34));
+    drawMorphingBoundary(boundBlend, boundAlpha);
+    ctx.save();
+    ctx.globalAlpha = boundAlpha * 0.80;
+    ctx.font = '700 19px "NotoSC", sans-serif';
+    ctx.fillStyle = "rgba(56,189,248,0.88)"; ctx.fillText("蓝类 A 决策领地", plane.x0 + 36, plane.y0 + 38);
+    ctx.fillStyle = "rgba(251,113,133,0.88)"; ctx.textAlign = "right";
+    ctx.fillText("红类 B 决策领地", plane.x0 + plane.w - 36, plane.y0 + plane.h - 28);
+    ctx.restore();
+  }
+
+  plane.drawAxes(ctx, { xStep: 2, yStep: 1, yTickEvery: 2, xLabel: "特征维度 x₁ →", yLabel: "↑ 特征维度 x₂" });
+  const q = plane.toPx(Q.x, Q.y);
+  // Subtle polar range rings around Q
+  ctx.save();
+  ctx.strokeStyle = "rgba(148,163,184,0.08)"; ctx.lineWidth = 1.2; ctx.setLineDash([4, 6]);
+  for (let rU = 1; rU <= 4; rU++) { ctx.beginPath(); ctx.arc(q.x, q.y, rU * UNIT, 0, Math.PI * 2); ctx.stroke(); }
+  ctx.restore();
+  drawLegend();
+
+  // Radar / Sonar Circle (Stages 2, 3, 4)
+  if (stage >= 2) {
+    let rU = 2.05, ringCol = C.coral, fillCol = "rgba(251,113,133,0.095)", badgeTxt = "K = 3   (r = 2.05)";
+    if (stage === 2) rU = 2.05 * K.easeOutCubic(K.clamp((p - 0.04) / 0.44));
+    else if (stage === 4) {
+      const kExp = K.easeInOutCubic(K.clamp((p - 0.06) / 0.36));
+      rU = K.lerp(2.05, 3.38, kExp);
+      const flipped = boundBlend > 0.55;
+      ringCol = flipped ? C.cyan : C.coral;
+      fillCol = flipped ? "rgba(56,189,248,0.09)" : "rgba(251,113,133,0.09)";
+      badgeTxt = kExp > 0.65 ? `K = 7   (r = ${rU.toFixed(2)})` : `K = 3 → 7   (r = ${rU.toFixed(2)})`;
+      if (kExp > 0.05) {
+        ctx.save();
+        ctx.setLineDash([7, 7]); ctx.strokeStyle = C.coral; ctx.globalAlpha = 0.45 * kExp; ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.arc(q.x, q.y, 2.05 * UNIT, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      }
+    }
+    const rPx = rU * UNIT;
+    if (rPx > 4) {
+      ctx.save();
+      ctx.fillStyle = fillCol; ctx.beginPath(); ctx.arc(q.x, q.y, rPx, 0, Math.PI * 2); ctx.fill();
+      if (stage === 2) {
+        const ang = -Math.PI * 0.75 + p * Math.PI * 2.4;
+        const sg = ctx.createRadialGradient(q.x, q.y, 14, q.x, q.y, rPx);
+        sg.addColorStop(0, "rgba(251,113,133,0.36)"); sg.addColorStop(1, "rgba(251,113,133,0.02)");
+        ctx.fillStyle = sg; ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.arc(q.x, q.y, rPx, ang - 0.75, ang); ctx.closePath(); ctx.fill();
+      }
+      ctx.shadowColor = ringCol; ctx.shadowBlur = 22;
+      ctx.setLineDash([12, 8]); ctx.lineDashOffset = -globalT * 22;
+      ctx.strokeStyle = ringCol; ctx.lineWidth = 3.6;
+      ctx.beginPath(); ctx.arc(q.x, q.y, rPx, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+
+      if (rPx > 60) {
+        ctx.save();
+        ctx.font = '700 17px "Mono", monospace';
+        const lw = ctx.measureText(badgeTxt).width + 30, ly = q.y - rPx - 20;
+        K.roundRect(ctx, q.x - lw / 2, ly - 16, lw, 32, 16);
+        ctx.fillStyle = "rgba(11,16,27,0.94)"; ctx.fill();
+        ctx.strokeStyle = ringCol; ctx.lineWidth = 2.2; ctx.stroke();
+        ctx.fillStyle = ringCol; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(badgeTxt, q.x, ly);
+        ctx.restore();
+      }
+    }
+  }
+
+  // Stage 1: Δx/Δy Right Triangle + Distance Rays
+  if (stage === 1) {
+    const p1 = plane.toPx(PTS[0].x, PTS[0].y);
+    const triP = K.easeOutCubic(K.clamp((p - 0.04) / 0.24));
+    if (triP > 0.01) {
+      ctx.save();
+      ctx.strokeStyle = C.gold; ctx.lineWidth = 3; ctx.setLineDash([6, 5]);
+      ctx.beginPath(); ctx.moveTo(q.x, q.y);
+      ctx.lineTo(K.lerp(q.x, p1.x, K.clamp(triP * 2)), q.y);
+      if (triP > 0.5) ctx.lineTo(p1.x, K.lerp(q.y, p1.y, K.clamp((triP - 0.5) * 2)));
+      ctx.stroke(); ctx.setLineDash([]);
+      const lblA = K.easeOutCubic(K.clamp((p - 0.14) / 0.16));
+      if (lblA > 0.01) {
+        ctx.globalAlpha = lblA; ctx.font = '700 17px "Mono", monospace';
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        const dxX = p1.x - 4, dxY = q.y - 22;
+        K.roundRect(ctx, dxX - 46, dxY - 13, 92, 26, 13); ctx.fillStyle = "rgba(11,16,27,0.94)"; ctx.fill();
+        ctx.fillStyle = C.gold; ctx.fillText("Δx = 1.2", dxX, dxY);
+        const dyX = p1.x + 56, dyY = (q.y + p1.y) / 2 + 2;
+        K.roundRect(ctx, dyX - 46, dyY - 13, 92, 26, 13); ctx.fillStyle = "rgba(11,16,27,0.94)"; ctx.fill();
+        ctx.fillStyle = C.gold; ctx.fillText("Δy = 0.6", dyX, dyY);
+      }
+      ctx.restore();
+    }
+    PTS.forEach((pt, idx) => {
+      const rp = K.easeOutCubic(K.clamp((p - (0.08 + idx * 0.035)) / 0.22));
+      if (rp <= 0.01) return;
+      const sp = plane.toPx(pt.x, pt.y);
+      const top3 = idx < 3;
+      const col = top3 ? (pt.cls === "B" ? C.coral : C.cyan) : "rgba(148,163,184,0.44)";
+      ctx.save();
+      ctx.setLineDash([7, 6]); ctx.strokeStyle = col; ctx.lineWidth = top3 ? 3.2 : 1.8;
+      ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(K.lerp(q.x, sp.x, rp), K.lerp(q.y, sp.y, rp)); ctx.stroke();
+      ctx.restore();
+      if (idx < 7 && rp > 0.6) {
+        const bp = K.easeOutBack(K.clamp((rp - 0.6) / 0.4));
+        const frac = idx === 0 ? 0.54 : idx === 6 ? 0.64 : 0.60;
+        const mx = K.lerp(q.x, sp.x, frac) + (idx === 0 ? -8 : 0);
+        const my = K.lerp(q.y, sp.y, frac) + (idx === 0 ? 22 : 0);
+        ctx.save();
+        ctx.translate(mx, my); ctx.scale(bp, bp);
+        K.roundRect(ctx, -30, -15, 60, 30, 15);
+        ctx.fillStyle = "rgba(11,16,27,0.95)"; ctx.fill();
+        ctx.strokeStyle = top3 ? col : "rgba(148,163,184,0.42)"; ctx.lineWidth = top3 ? 2.2 : 1.4; ctx.stroke();
+        ctx.fillStyle = top3 ? col : "rgba(226,232,240,0.86)";
+        ctx.font = '700 16px "Mono", monospace'; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(pt.d.toFixed(2), 0, 0);
+        ctx.restore();
+      }
+    });
+  }
+
+  // Stage 3: Curved Vote Energy Arcs + Comet Orbs
+  if (stage === 3) {
+    PTS.slice(0, 3).forEach((pt, idx) => {
+      const sp = plane.toPx(pt.x, pt.y);
+      const col = pt.cls === "B" ? C.coral : C.cyan;
+      const glw = pt.cls === "B" ? C.coralGlow : C.cyanGlow;
+      const mx = (sp.x + q.x) / 2 + (idx === 1 ? -38 : 34), my = (sp.y + q.y) / 2 - 32;
+      ctx.save();
+      ctx.globalAlpha = K.easeOutCubic(K.clamp(p / 0.18));
+      ctx.shadowColor = col; ctx.shadowBlur = 14;
+      ctx.strokeStyle = col; ctx.lineWidth = 3.6; ctx.setLineDash([9, 6]); ctx.lineDashOffset = -globalT * 36;
+      ctx.beginPath(); ctx.moveTo(sp.x, sp.y); ctx.quadraticCurveTo(mx, my, q.x, q.y); ctx.stroke();
+      ctx.restore();
+      const u = K.easeInOutCubic(K.clamp((p - (0.12 + idx * 0.11)) / 0.36));
+      if (u > 0.01 && u < 0.99) {
+        for (let tr = 0; tr < 5; tr++) {
+          const uu = K.clamp(u - tr * 0.045);
+          const ox = (1 - uu) * (1 - uu) * sp.x + 2 * (1 - uu) * uu * mx + uu * uu * q.x;
+          const oy = (1 - uu) * (1 - uu) * sp.y + 2 * (1 - uu) * uu * my + uu * uu * q.y;
+          ctx.save();
+          ctx.globalAlpha = (1 - tr * 0.20) * (1 - Math.max(0, (u - 0.90) * 10));
+          ctx.shadowColor = glw; ctx.shadowBlur = 18;
+          ctx.fillStyle = tr === 0 ? "#FFFFFF" : col;
+          ctx.beginPath(); ctx.arc(ox, oy, 10.5 - tr * 1.8, 0, Math.PI * 2); ctx.fill();
+          if (tr === 0) { ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.stroke(); }
+          ctx.restore();
+        }
+      }
+    });
+  }
+
+  // Stage 2 & 4 active neighbor rays
+  if (stage === 2 || stage === 4) {
+    const rLimit = stage === 2 ? 2.05 * K.easeOutCubic(K.clamp((p - 0.04) / 0.44)) : K.lerp(2.05, 3.38, K.easeInOutCubic(K.clamp((p - 0.06) / 0.36)));
+    PTS.forEach((pt, idx) => {
+      if (idx >= (stage === 4 ? 7 : 3) || pt.d > rLimit + 0.05) return;
+      const sp = plane.toPx(pt.x, pt.y);
+      ctx.save();
+      ctx.strokeStyle = pt.cls === "B" ? C.coral : C.cyan; ctx.lineWidth = 2.6; ctx.globalAlpha = 0.78;
+      ctx.beginPath(); ctx.moveTo(sp.x, sp.y); ctx.lineTo(q.x, q.y); ctx.stroke();
+      ctx.restore();
+    });
+  }
+
+  // Sample Nodes
+  const curRadiusU = stage === 2 ? 2.05 * K.easeOutCubic(K.clamp((p - 0.04) / 0.44)) : stage === 4 ? K.lerp(2.05, 3.38, K.easeInOutCubic(K.clamp((p - 0.06) / 0.36))) : 99;
+  PTS.forEach((pt, idx) => {
+    const sp = plane.toPx(pt.x, pt.y);
+    const pop = stage === 0 ? K.easeOutBack(K.clamp((p - idx * 0.03) / 0.20)) : 1.0;
+    if (pop <= 0.01) return;
+    const kLimit = stage === 2 || stage === 3 ? 3 : stage === 4 ? 7 : 10;
+    const sel = idx < kLimit && (stage < 2 || stage === 3 || pt.d <= curRadiusU + 0.06);
+    const pulse = sel ? 0.5 + 0.5 * Math.sin(globalT * 3.4 + idx) : 0;
+    ctx.save();
+    ctx.globalAlpha = stage >= 2 && !sel ? 0.22 : 1.0;
+    const nr = (sel ? 14.5 : 10.5) * pop;
+    if (pt.cls === "A") K.drawGlowingCircle(ctx, sp.x, sp.y, nr, "#0EA5E9", C.cyanGlow, "#E0F2FE", sel, pulse);
+    else K.drawGlowingDiamond(ctx, sp.x, sp.y, nr, "#F43F5E", C.coralGlow, "#FFE4E6", sel, pulse);
+    if (stage >= 1 && (stage === 1 || sel)) {
+      ctx.fillStyle = "#FFFFFF"; ctx.font = '800 17px "Mono", monospace'; ctx.textBaseline = "middle";
+      const ox = pt.id === 2 || pt.id === 7 ? -42 : 22;
+      const oy = pt.id === 1 || pt.id === 7 ? 18 : -16;
+      ctx.fillText(`#${pt.id}`, sp.x + ox, sp.y + oy);
+    }
+    ctx.restore();
+  });
+
+  let qScale = stage === 0 ? K.easeOutBack(K.clamp((p - 0.28) / 0.24)) : 1.0;
+  let qMode = "q", shockP = 0;
+  if (stage === 3 && p >= 0.48) { qMode = "B"; shockP = K.clamp((p - 0.48) / 0.22); }
+  else if (stage === 4) {
+    if (boundBlend > 0.55) { qMode = "A"; shockP = K.clamp((boundBlend - 0.55) / 0.35); }
+    else qMode = "B";
+  }
+  drawQueryTarget(q.x, q.y, 22 * qScale, qMode, globalT, shockP);
+  K.endCinemaWindow(ctx);
+
+  // Enlarged Animated Zero-Streak Focus Cards
+  if (stage === 0) {
+    K.drawAnimatedFocusCard(ctx, {
+      side: "right", y: 310, w: 432, h: 242,
+      accent: "#D97706", accentSoft: "rgba(217,119,6,0.12)", accentGlow: "rgba(217,119,6,0.26)",
+      tag: "KEY CONCEPT", title: "未知新点 Q (7.2, 3.8)",
+      lines: ["核心直觉：物以类聚，", "特征越相近、距离越近，", "就越可能属于同一类别。"],
+      targetPx: { x: q.x + 28, y: q.y },
+      p, globalT, inStart: 0.28, outStart: 0.94, contentP: K.clamp((p - 0.31) / 0.12),
+    });
+  } else if (stage === 1) {
+    K.drawAnimatedFocusCard(ctx, {
+      side: "left", y: 318, w: 434, h: 274,
+      accent: "#2563EB", accentSoft: "rgba(37,99,235,0.12)", accentGlow: "rgba(37,99,235,0.26)",
+      tag: "FORMULA", title: "欧氏距离公式",
+      formulaRenderer: (cx, x0, curY, w) => {
+        cx.fillStyle = C.wbInk; cx.font = 'italic 25px "MathItalic", serif'; cx.fillText("d =", x0 + 12, curY + 20);
+        cx.strokeStyle = C.wbInk; cx.lineWidth = 2.2;
+        cx.beginPath(); cx.moveTo(x0 + 58, curY + 20); cx.lineTo(x0 + 67, curY + 34); cx.lineTo(x0 + 80, curY - 2); cx.lineTo(w - 38, curY - 2); cx.stroke();
+        cx.font = 'italic 23px "MathItalic", serif'; cx.fillText("(x₁−x₂)² + (y₁−y₂)²", x0 + 88, curY + 20);
+      },
+      lines: ["例 #1 (8.4, 3.2) → d = 1.34"],
+      targetPx: plane.toPx(PTS[0].x, PTS[0].y),
+      p, globalT, inStart: 0.10, outStart: 0.94, contentP: K.clamp((p - 0.13) / 0.12),
+    });
+  } else if (stage === 2) {
+    K.drawAnimatedFocusCard(ctx, {
+      side: "right", y: 292, w: 432, h: 280,
+      accent: "#E11D48", accentSoft: "rgba(225,29,72,0.12)", accentGlow: "rgba(225,29,72,0.26)",
+      tag: "NEIGHBORHOOD", title: "锁定最近 K = 3 邻居",
+      lines: ["#1  红类（B） ·  d = 1.34", "#2  红类（B） ·  d = 1.56", "#3  蓝类（A） ·  d = 1.86", "→ 仅保留圈内最近 3 个点"],
+      targetPx: { x: q.x + 2.05 * UNIT, y: q.y },
+      p, globalT, inStart: 0.25, outStart: 0.94, contentP: K.clamp((p - 0.28) / 0.20),
+    });
+  } else if (stage === 3) {
+    K.drawAnimatedFocusCard(ctx, {
+      side: "right", y: 280, w: 436, h: 300,
+      accent: "#E11D48", accentSoft: "rgba(225,29,72,0.12)", accentGlow: "rgba(225,29,72,0.26)",
+      tag: "MAJORITY VOTE", title: "多数表决：判红类（B）",
+      bars: [
+        { lbl: "◆ 红类 B（#1、#2）", val: "2 票 (66.7%)", frac: 0.667, col: "#E11D48" },
+        { lbl: "● 蓝类 A（#3）",     val: "1 票 (33.3%)", frac: 0.333, col: "#2563EB" },
+      ],
+      lines: ["少数服从多数：2 票 > 1 票，判红类！"],
+      targetPx: { x: q.x + 28, y: q.y },
+      p, globalT, inStart: 0.16, outStart: 0.94, contentP: K.clamp((p - 0.20) / 0.22),
+    });
+  } else if (stage === 4) {
+    K.drawAnimatedFocusCard(ctx, {
+      side: "right", y: 274, w: 436, h: 318,
+      accent: "#2563EB", accentSoft: "rgba(37,99,235,0.12)", accentGlow: "rgba(37,99,235,0.26)",
+      tag: "DECISION FLIP", title: "K = 7 · 结论反转为蓝类",
+      bars: [
+        { lbl: "● 蓝类 A（4 票）▲", val: "57.1%", frac: 0.571, col: "#2563EB" },
+        { lbl: "◆ 红类 B（3 票）",   val: "42.9%", frac: 0.429, col: "#E11D48" },
+      ],
+      lines: ["决策边界推移掠过 Q，结论反转！", "经验法则：二分类通常选适中奇数。"],
+      targetPx: plane.toPx(8.65, 3.92),
+      p, globalT, inStart: 0.34, outStart: 0.94, contentP: K.clamp((p - 0.38) / 0.20),
+    });
+  }
+};
+window.renderAt(0, 0.72, 8.0);
+</script>
+</body>
+</html>

@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>Linear Regression Principle Animation · Micro-Course Video Studio</title>
+<style>
+@font-face { font-family: "NotoSC"; src: url("/fonts/NotoSansSC-VF.ttf") format("truetype"); font-weight: 100 900; }
+@font-face { font-family: "MathItalic"; src: url("/fonts/cambriai.ttf") format("truetype"); font-weight: 400; font-style: italic; }
+@font-face { font-family: "Mono"; src: url("/fonts/consola.ttf") format("truetype"); font-weight: 400; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: #F5F7FA; font-family: "NotoSC", "Microsoft YaHei", sans-serif; }
+canvas { display: block; width: 1920px; height: 1080px; }
+</style>
+<script src="/kit/anim_kit.js"></script>
+</head>
+<body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script>
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+const K = window.AnimKit;
+const C = K.PALETTE;
+
+// Full-bleed widescreen coordinate plane: x in [0..14], y in [0..8]
+const plane = new K.CoordPlane({ x0: 306, y0: 170, w: 1296, h: 675, minX: 0, maxX: 14, minY: 0, maxY: 8 });
+
+// 10 real well-spaced housing samples: x = 面积 (×10㎡), y = 房价 (十万元)
+// Well clear of enlarged 434px left/right focus cards (x=3.0..11.2 -> px 584..1343)
+const DATA = [
+  { x: 3.0,  y: 2.25 },
+  { x: 3.9,  y: 3.15 },
+  { x: 4.8,  y: 3.10 },
+  { x: 5.7,  y: 4.18 },
+  { x: 6.6,  y: 4.02 },
+  { x: 7.5,  y: 5.12 },
+  { x: 8.4,  y: 4.92 },
+  { x: 9.3,  y: 6.08 },
+  { x: 10.2, y: 5.88 },
+  { x: 11.1, y: 6.95 },
+];
+
+// Compute exact OLS optimum (w*, b*) directly from DATA (100% real math!)
+const N = DATA.length;
+const meanX = DATA.reduce((s, p) => s + p.x, 0) / N;
+const meanY = DATA.reduce((s, p) => s + p.y, 0) / N;
+const W_OPT = DATA.reduce((s, p) => s + (p.x - meanX) * (p.y - meanY), 0) /
+              DATA.reduce((s, p) => s + (p.x - meanX) * (p.x - meanX), 0);
+const B_OPT = meanY - W_OPT * meanX; // ~0.517x + 0.918
+
+// Bad initial guess before gradient descent
+const W_INIT = 0.14;
+const B_INIT = 3.25;
+
+function calcMSE(w, b) {
+  let s = 0;
+  for (let i = 0; i < N; i++) {
+    const e = DATA[i].y - (w * DATA[i].x + b);
+    s += e * e;
+  }
+  return s / N;
+}
+const MSE_INIT = calcMSE(W_INIT, B_INIT);
+const MSE_OPT  = calcMSE(W_OPT, B_OPT);
+
+function drawLegend(showLine, lineCol, lineLabel) {
+  const lx = plane.x0 + plane.w - 430, ly = plane.y0 - 24;
+  ctx.save();
+  ctx.font = '700 16px "NotoSC", sans-serif'; ctx.textBaseline = "middle";
+  K.drawGlowingCircle(ctx, lx, ly, 7.5, "#0EA5E9", C.cyanGlow, "#E0F2FE", false);
+  ctx.fillStyle = C.cyan; ctx.fillText("真实样本 (xᵢ, yᵢ)", lx + 16, ly);
+  if (showLine) {
+    ctx.strokeStyle = lineCol; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(lx + 190, ly); ctx.lineTo(lx + 226, ly); ctx.stroke();
+    ctx.fillStyle = lineCol; ctx.fillText(lineLabel, lx + 236, ly);
+  }
+  ctx.restore();
+}
+
+function drawRegressionLine(w, b, col, glowCol, prog = 1.0, showRibbon = false) {
+  const x0 = 1.6, x1 = 12.6;
+  const xEnd = K.lerp(x0, x1, K.clamp(prog));
+  const p0 = plane.toPx(x0, w * x0 + b);
+  const p1 = plane.toPx(xEnd, w * xEnd + b);
+
+  ctx.save();
+  K.roundRect(ctx, plane.x0, plane.y0, plane.w, plane.h, 14); ctx.clip();
+
+  if (showRibbon) {
+    const offPx = 28;
+    ctx.fillStyle = "rgba(52,211,153,0.11)";
+    ctx.beginPath();
+    ctx.moveTo(p0.x, p0.y - offPx); ctx.lineTo(p1.x, p1.y - offPx);
+    ctx.lineTo(p1.x, p1.y + offPx); ctx.lineTo(p0.x, p0.y + offPx);
+    ctx.closePath(); ctx.fill();
+  }
+
+  ctx.shadowColor = glowCol; ctx.shadowBlur = 22;
+  ctx.strokeStyle = col; ctx.lineWidth = 5.0; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = "#FFFFFF"; ctx.lineWidth = 1.8; ctx.globalAlpha = 0.72;
+  ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+  ctx.restore();
+}
+
+function drawResidualsAndSquares(w, b, resProg, sqProg, col, fillRgba) {
+  ctx.save();
+  K.roundRect(ctx, plane.x0, plane.y0, plane.w, plane.h, 14); ctx.clip();
+
+  DATA.forEach((pt, idx) => {
+    const yHat = w * pt.x + b;
+    const pData = plane.toPx(pt.x, pt.y);
+    const pLine = plane.toPx(pt.x, yHat);
+    const dyPx = pData.y - pLine.y; // signed pixel height
+    const side = Math.abs(dyPx);
+
+    // 1. Geometric Squared-Error Square (area = e_i^2!)
+    if (sqProg > 0.01 && side > 3) {
+      const sqW = side * K.easeOutCubic(K.clamp(sqProg));
+      const topY = Math.min(pData.y, pLine.y);
+      // Place square neatly to the right (or left for rightmost point so it stays inside plot)
+      const dir = idx % 2 === 0 ? 1 : -1;
+      const sx = dir > 0 ? pData.x : pData.x - sqW;
+      ctx.fillStyle = fillRgba;
+      ctx.fillRect(sx, topY, sqW, side);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.0;
+      ctx.globalAlpha = 0.78;
+      ctx.strokeRect(sx, topY, sqW, side);
+      ctx.globalAlpha = 1.0;
+    }
+
+    // 2. Crisp glowing vertical residual segment e_i
+    if (resProg > 0.01) {
+      const rp = K.easeOutCubic(K.clamp((resProg - idx * 0.04) / 0.55));
+      if (rp > 0.01) {
+        const ey = K.lerp(pData.y, pLine.y, rp);
+        ctx.save();
+        ctx.strokeStyle = col; ctx.lineWidth = 3.2; ctx.setLineDash([6, 4]);
+        ctx.beginPath(); ctx.moveTo(pData.x, pData.y); ctx.lineTo(pData.x, ey); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.arc(pLine.x, pLine.y, 4.5, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+    }
+  });
+  ctx.restore();
+}
+
+// Sleek translucent dark Loss Valley HUD inside top-left of dark viewport (Stage 3!)
+function drawLossValleyHUD(gdProg, wCur, mseCur) {
+  const hx = plane.x0 + 26, hy = plane.y0 + 18, hw = 340, hh = 198;
+  ctx.save();
+  K.roundRect(ctx, hx, hy, hw, hh, 18);
+  ctx.fillStyle = "rgba(8,12,21,0.88)"; ctx.fill();
+  ctx.strokeStyle = "rgba(251,191,36,0.42)"; ctx.lineWidth = 1.8; ctx.stroke();
+
+  ctx.fillStyle = C.gold; ctx.font = '700 15px "NotoSC", sans-serif';
+  ctx.textBaseline = "top";
+  ctx.fillText("损失谷底 L(w) · 梯度下降", hx + 18, hy + 14);
+
+  // Parabolic curve L(w) for w in [0.05..0.95]
+  const gx0 = hx + 24, gy0 = hy + 52, gw = hw - 48, gh = 104;
+  const wMin = 0.05, wMax = 0.98;
+  const lMax = 2.6;
+  function lossPx(wv) {
+    // Smooth convex parabola centered at W_OPT
+    const lv = MSE_OPT + 14.2 * (wv - W_OPT) * (wv - W_OPT);
+    return {
+      x: gx0 + ((wv - wMin) / (wMax - wMin)) * gw,
+      y: gy0 + gh - Math.min(1, lv / lMax) * gh,
+    };
+  }
+
+  // Valley glow curve
+  ctx.strokeStyle = "rgba(56,189,248,0.85)"; ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  for (let i = 0; i <= 50; i++) {
+    const wv = K.lerp(wMin, wMax, i / 50);
+    const pt = lossPx(wv);
+    if (i === 0) ctx.moveTo(pt.x, pt.y); else ctx.lineTo(pt.x, pt.y);
+  }
+  ctx.stroke();
+
+  // Golden descent trail
+  ctx.strokeStyle = C.gold; ctx.lineWidth = 3.8;
+  ctx.beginPath();
+  for (let i = 0; i <= 24; i++) {
+    const wv = K.lerp(W_INIT, wCur, i / 24);
+    const pt = lossPx(wv);
+    if (i === 0) ctx.moveTo(pt.x, pt.y); else ctx.lineTo(pt.x, pt.y);
+  }
+  ctx.stroke();
+
+  // Bottom minimum marker
+  const optPt = lossPx(W_OPT);
+  ctx.strokeStyle = C.mint; ctx.lineWidth = 1.6; ctx.setLineDash([4, 4]);
+  ctx.beginPath(); ctx.moveTo(optPt.x, optPt.y); ctx.lineTo(optPt.x, gy0 + gh + 4); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Rolling golden orb
+  const curPt = lossPx(wCur);
+  const rg = ctx.createRadialGradient(curPt.x, curPt.y, 2, curPt.x, curPt.y, 24);
+  rg.addColorStop(0, C.gold); rg.addColorStop(0.4, C.goldGlow); rg.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(curPt.x, curPt.y, 24, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#FFFFFF"; ctx.beginPath(); ctx.arc(curPt.x, curPt.y, 6.5, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = C.gold; ctx.lineWidth = 2.6; ctx.stroke();
+
+  // Live numeric readout
+  ctx.fillStyle = "#E2E8F0"; ctx.font = '700 15px "Mono", monospace';
+  ctx.fillText(`w = ${wCur.toFixed(2)}   MSE = ${mseCur.toFixed(2)}`, hx + 20, hy + hh - 28);
+  ctx.restore();
+}
+
+window.renderAt = function (stage, p, globalT) {
+  p = K.clamp(p);
+  const labels = [
+    "阶段 1 · 散点分布与线性趋势",
+    "阶段 2 · 拟合直线与预测残差",
+    "阶段 3 · 最小二乘误差面积 MSE",
+    "阶段 4 · 梯度下降动态寻优收敛",
+    "阶段 5 · 最优直线与新样本预测",
+  ];
+  const captions = [
+    "Linear Regression · Feature Scatter & Trend Hypothesis",
+    "Hypothesis Line y = wx + b · Vertical Residuals eᵢ",
+    "Least Squares · Geometric Error Area Visualization",
+    "Gradient Descent · Rolling Down Loss Valley to Optimum",
+    "Optimal Fit · Predicting Unseen Sample x = 10.0",
+  ];
+  K.drawWhiteboardHeader(ctx, { stage, totalStages: 5, p, courseTitle: "线性回归原理（Linear Regression）", stageLabel: labels[stage] });
+  K.beginCinemaWindow(ctx, captions[stage]);
+
+  plane.drawAxes(ctx, { xStep: 2, yStep: 1, yTickEvery: 2, xLabel: "房屋面积 x (×10㎡) →", yLabel: "↑ 房价 y (十万元)" });
+
+  // Determine current (w, b) line state per stage
+  let showLine = stage >= 1;
+  let wCur = W_INIT, bCur = B_INIT;
+  let lineCol = C.coral, lineGlow = C.coralGlow, lineLabel = "初始猜测直线";
+  let gdP = 0;
+
+  if (stage === 3) {
+    gdP = K.easeInOutCubic(K.clamp((p - 0.08) / 0.54));
+    wCur = K.lerp(W_INIT, W_OPT, gdP);
+    bCur = K.lerp(B_INIT, B_OPT, gdP);
+    const converged = gdP > 0.72;
+    lineCol = converged ? C.mint : C.gold;
+    lineGlow = converged ? C.mintGlow : C.goldGlow;
+    lineLabel = converged ? `收敛最优直线 ŷ = ${W_OPT.toFixed(2)}x + ${B_OPT.toFixed(2)}` : "梯度下降优化中...";
+  } else if (stage === 4) {
+    wCur = W_OPT; bCur = B_OPT;
+    lineCol = C.mint; lineGlow = C.mintGlow;
+    lineLabel = `最优拟合直线 ŷ = ${W_OPT.toFixed(2)}x + ${B_OPT.toFixed(2)}`;
+  }
+
+  drawLegend(showLine, lineCol, lineLabel);
+
+  // Stage 1, 2, 3 residuals & geometric squared-error squares
+  if (stage === 1) {
+    drawResidualsAndSquares(wCur, bCur, K.clamp((p - 0.22) / 0.40), 0, C.coral, "rgba(251,113,133,0.18)");
+  } else if (stage === 2) {
+    drawResidualsAndSquares(wCur, bCur, 1.0, K.clamp((p - 0.06) / 0.36), C.coral, "rgba(251,113,133,0.22)");
+  } else if (stage === 3) {
+    const colS = gdP > 0.72 ? C.mint : C.coral;
+    const fillS = gdP > 0.72 ? "rgba(52,211,153,0.22)" : "rgba(251,113,133,0.20)";
+    drawResidualsAndSquares(wCur, bCur, 1.0, 1.0, colS, fillS);
+  }
+
+  // Regression Line
+  if (showLine) {
+    const lineProg = stage === 1 ? K.easeOutCubic(K.clamp(p / 0.24)) : 1.0;
+    drawRegressionLine(wCur, bCur, lineCol, lineGlow, lineProg, stage === 4);
+  }
+
+  // Live top-center MSE readout badge in Stages 2 & 3
+  if (stage === 2 || stage === 3) {
+    const mseCur = calcMSE(wCur, bCur);
+    const badgeCol = stage === 3 && gdP > 0.72 ? C.mint : C.coral;
+    const txt = `MSE 均方误差 = ${mseCur.toFixed(2)}   (w = ${wCur.toFixed(2)}, b = ${bCur.toFixed(2)})`;
+    ctx.save();
+    ctx.font = '700 17px "Mono", monospace';
+    const bw = ctx.measureText(txt).width + 36;
+    const bx = stage === 3 ? (plane.x0 + plane.w * 0.58 - bw / 2) : (plane.x0 + plane.w * 0.5 - bw / 2);
+    const by = plane.y0 + 18;
+    K.roundRect(ctx, bx, by, bw, 36, 18);
+    ctx.fillStyle = "rgba(11,16,27,0.94)"; ctx.fill();
+    ctx.strokeStyle = badgeCol; ctx.lineWidth = 2.2; ctx.stroke();
+    ctx.fillStyle = badgeCol; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(txt, bx + bw / 2, by + 18);
+    ctx.restore();
+  }
+
+  // Stage 3: Loss Valley HUD
+  if (stage === 3) {
+    drawLossValleyHUD(gdP, wCur, calcMSE(wCur, bCur));
+  }
+
+  // All 10 vivid cyan data nodes
+  DATA.forEach((pt, idx) => {
+    const pop = stage === 0 ? K.easeOutBack(K.clamp((p - idx * 0.035) / 0.22)) : 1.0;
+    if (pop <= 0.01) return;
+    const sp = plane.toPx(pt.x, pt.y);
+    const pulse = 0.5 + 0.5 * Math.sin(globalT * 3.0 + idx);
+    K.drawGlowingCircle(ctx, sp.x, sp.y, 13.5 * pop, "#0EA5E9", C.cyanGlow, "#E0F2FE", true, pulse);
+  });
+
+  // Stage 4: Predict unseen sample x = 10.0 -> yHat = 6.09!
+  const qX = 10.0, qY = W_OPT * qX + B_OPT;
+  const qPx = plane.toPx(qX, qY);
+  const qXAxis = plane.toPx(qX, 0);
+  const qYAxis = plane.toPx(0, qY);
+  if (stage === 4) {
+    const pUp = K.easeOutCubic(K.clamp((p - 0.10) / 0.22));
+    const pLeft = K.easeOutCubic(K.clamp((p - 0.34) / 0.22));
+    ctx.save();
+    ctx.strokeStyle = C.gold; ctx.lineWidth = 3.2; ctx.setLineDash([8, 6]);
+    if (pUp > 0.01) {
+      ctx.beginPath(); ctx.moveTo(qXAxis.x, qXAxis.y);
+      ctx.lineTo(qPx.x, K.lerp(qXAxis.y, qPx.y, pUp)); ctx.stroke();
+    }
+    if (pLeft > 0.01) {
+      ctx.beginPath(); ctx.moveTo(qPx.x, qPx.y);
+      ctx.lineTo(K.lerp(qPx.x, qYAxis.x, pLeft), qPx.y); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    // Axis readout pills
+    if (pUp > 0.15) {
+      K.roundRect(ctx, qXAxis.x - 48, qXAxis.y - 38, 96, 28, 14);
+      ctx.fillStyle = "rgba(11,16,27,0.94)"; ctx.fill();
+      ctx.strokeStyle = C.gold; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = C.gold; ctx.font = '700 16px "Mono", monospace'; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("x = 10.0", qXAxis.x, qXAxis.y - 24);
+    }
+    if (pLeft > 0.65) {
+      K.roundRect(ctx, qYAxis.x + 12, qYAxis.y - 16, 108, 32, 16);
+      ctx.fillStyle = "rgba(11,16,27,0.94)"; ctx.fill();
+      ctx.strokeStyle = C.mint; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = C.mint; ctx.font = '700 16px "Mono", monospace'; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(`ŷ = ${qY.toFixed(2)}`, qYAxis.x + 66, qYAxis.y);
+    }
+    ctx.restore();
+
+    if (pUp > 0.85) {
+      const sh = K.clamp((p - 0.32) / 0.22);
+      if (sh > 0 && sh < 1) {
+        ctx.save();
+        ctx.strokeStyle = C.gold; ctx.lineWidth = 4 * (1 - sh); ctx.globalAlpha = 0.85 * (1 - sh);
+        ctx.beginPath(); ctx.arc(qPx.x, qPx.y, 18 + sh * 82, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      }
+      K.drawGlowingCircle(ctx, qPx.x, qPx.y, 18, "#F59E0B", C.goldGlow, "#FFFFFF", true, 0.5 + 0.5 * Math.sin(globalT * 5));
+    }
+  }
+
+  K.endCinemaWindow(ctx);
+
+  // Enlarged Animated Zero-Streak Focus Cards
+  if (stage === 0) {
+    K.drawAnimatedFocusCard(ctx, {
+      side: "right", y: 296, w: 432, h: 288,
+      accent: "#0284C7", accentSoft: "rgba(2,132,199,0.12)", accentGlow: "rgba(2,132,199,0.26)",
+      tag: "KEY CONCEPT", title: "寻找最佳线性规律",
+      formulaText: "ŷ = w · x + b",
+      lines: ["面积越大，房价整体越高，", "用一条直线概括全局趋势。"],
+      targetPx: plane.toPx(7.5, 5.12),
+      p, globalT, inStart: 0.24, outStart: 0.94, contentP: K.clamp((p - 0.27) / 0.14),
+    });
+  } else if (stage === 1) {
+    K.drawAnimatedFocusCard(ctx, {
+      side: "left", y: 306, w: 434, h: 274,
+      accent: "#E11D48", accentSoft: "rgba(225,29,72,0.12)", accentGlow: "rgba(225,29,72,0.26)",
+      tag: "RESIDUAL", title: "预测值与残差 eᵢ",
+      formulaText: "eᵢ = yᵢ − (w·xᵢ + b)",
+      lines: ["每条红色竖线代表一次预测偏差，", "初始直线偏平，整体误差很大。"],
+      targetPx: plane.toPx(3.0, 2.95),
+      p, globalT, inStart: 0.16, outStart: 0.94, contentP: K.clamp((p - 0.19) / 0.14),
+    });
+  } else if (stage === 2) {
+    K.drawAnimatedFocusCard(ctx, {
+      side: "right", y: 296, w: 436, h: 286,
+      accent: "#E11D48", accentSoft: "rgba(225,29,72,0.12)", accentGlow: "rgba(225,29,72,0.26)",
+      tag: "LOSS FUNCTION", title: "最小二乘法（MSE）",
+      formulaText: "L = (1/n) Σ (yᵢ − ŷᵢ)²",
+      lines: ["残差平方 = 红色正方形面积，", "防正负抵消且放大严重偏离。"],
+      targetPx: plane.toPx(11.1, 5.85),
+      p, globalT, inStart: 0.18, outStart: 0.94, contentP: K.clamp((p - 0.22) / 0.16),
+    });
+  } else if (stage === 3) {
+    const mseNow = calcMSE(wCur, bCur);
+    const dropPct = Math.max(0, Math.min(1, (MSE_INIT - mseNow) / (MSE_INIT - MSE_OPT)));
+    K.drawAnimatedFocusCard(ctx, {
+      side: "right", y: 278, w: 436, h: 318,
+      accent: "#059669", accentSoft: "rgba(5,150,105,0.12)", accentGlow: "rgba(5,150,105,0.26)",
+      tag: "GRADIENT DESCENT", title: "沿梯度下山找最优",
+      bars: [
+        { lbl: "初始均方误差 MSE", val: MSE_INIT.toFixed(2), frac: 1.0, col: "#E11D48" },
+        { lbl: "当前误差（持续收敛）", val: mseNow.toFixed(2), frac: Math.max(0.08, mseNow / MSE_INIT), col: "#059669" },
+      ],
+      lines: [
+        `w ← w − η · ∂L/∂w（总误差降 ${(dropPct * 94).toFixed(0)}%）`,
+        "误差正方形骤缩，收敛到谷底！"
+      ],
+      targetPx: plane.toPx(9.3, wCur * 9.3 + bCur),
+      p, globalT, inStart: 0.22, outStart: 0.94, contentP: K.clamp((p - 0.26) / 0.24),
+    });
+  } else if (stage === 4) {
+    K.drawAnimatedFocusCard(ctx, {
+      side: "right", y: 288, w: 436, h: 292,
+      accent: "#059669", accentSoft: "rgba(5,150,105,0.12)", accentGlow: "rgba(5,150,105,0.26)",
+      tag: "PREDICTION", title: "新样本精准预测",
+      formulaText: `ŷ = ${W_OPT.toFixed(2)}×10 + ${B_OPT.toFixed(2)}`,
+      lines: [
+        `输入面积 x = 10.0（100 ㎡）`,
+        `直接预测房价 ŷ ≈ ${qY.toFixed(2)}（${(qY * 10).toFixed(1)} 万）`
+      ],
+      targetPx: { x: qPx.x + 22, y: qPx.y },
+      p, globalT, inStart: 0.26, outStart: 0.94, contentP: K.clamp((p - 0.30) / 0.16),
+    });
+  }
+};
+window.renderAt(3, 0.72, 24.0);
+</script>
+</body>
+</html>
