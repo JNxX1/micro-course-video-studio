@@ -23,12 +23,15 @@ description: >-
 
 ## 1. 环境与输入检查（启动前必做）
 1. **核对核心输入**：PPT 课件（确认章封面页、步骤页、总结页）、任务文档（`.docx`/`.md`，严格核对步骤与原文，若实录操作与教材有细微差异须先与用户对齐）、8–10 秒人声干声及逐字稿。
-2. **Python 环境确认**：确认调用的 Python 具备 `cv2`、`PIL`、`torch`、`f5_tts`、`pypinyin`（若系统默认 `python` 缺依赖，务必显式使用对应 Conda 环境解释器）。
-3. **首次部署离线语音模型**：
+2. **Python 环境确认**：
+   - **配音环境**：具备 `torch>=2.6`、`qwen_tts`、`pypinyin`、`scipy`、`soundfile`、`imageio_ffmpeg`；
+   - **渲染环境**：具备 `cv2`、`PIL`、`numpy`、`scipy`、`imageio_ffmpeg`（若系统默认 `python` 缺依赖，务必显式使用对应 Conda 环境解释器）。
+3. **首次部署离线语音模型（`Qwen3-TTS-12Hz-0.6B-Base`，仅 2.34 GB）**：
    ```bash
-   python ./scripts/setup_models.py --models-dir ./models
+   pip install qwen-tts
+   # 从 ModelScope / HuggingFace 下载 Qwen/Qwen3-TTS-12Hz-0.6B-Base 到本地目录，并通过环境变量指定：
+   # $env:MCVS_QWEN3_MODEL_DIR = "<local_dir>/Qwen3-TTS-12Hz-0.6B-Base"
    ```
-   （`voice_cloner.py` 自动从 `./models` 或环境变量 `MCVS_MODELS_DIR` 读取 `f5tts/` 与 `vocos/`。）
 
 ---
 
@@ -74,7 +77,7 @@ python ./scripts/voice_cloner.py \
   - **阶段 1（语境自动判音）**：优先读取 `spoken` 中的显式 `字[pinyin]` 标注（如 `五行[hang2]代码`、`弹[tan2]出窗口`、`去重[chong2]`），同时内置 80+ 计算机/机器学习高频多音词库自动消歧（如 `五行/去重/弹出/作为/调节/调用/奇数`）；
   - **阶段 2（单音同音字无痕映射）**：仅在送入 Qwen3-TTS 的内部文本中将易错多音字映射为同声调单音汉字（如 `行(hang2)→航`、`重(chong2)→崇`、`弹(tan2)→谈`、`奇(ji1)→基`），**画面字幕 `text` 与 `.srt` 100% 保持规范原字**；
   - **录棚级黑背景降噪防割裂（`denoise_studio_floor`）**：内置 `115 Hz` 低切 + 自适应 STFT 维纳底噪抑制 + `35ms` 余弦平滑淡入淡出，彻底消除神经网络克隆声音“一说话带微弱房间底噪、句间停顿骤断”的噪声门呼吸割裂感；
-  - 复用 `create_voice_clone_prompt` 单次编码参考声纹，按 `(engine, ref, spoken)` 哈希缓存每句 `.wav` 于 `<work_dir>/line_cache/`；同时保留 `--engine f5tts --voice-profile new_teacher` 作为兼容备用引擎。
+  - 复用 `create_voice_clone_prompt` 单次编码参考声纹，按 `(engine, ref, spoken)` 哈希缓存每句 `.wav` 于 `<work_dir>/line_cache/`；严禁并发启动两个 GPU 配音进程。
 - **配音后双检查**：
   1. 跑带 `--manifest` 的同步体检：`python ./scripts/preflight_audit.py --script <course.json> --manifest <work_dir>/blocks_manifest.json --no-roi`；
   2. 对新增/修改块的 `<work_dir>/blocks/<block_id>.wav` 直接调用音频读取工具实听，确认零多音字、零重字吞音后再渲染。
@@ -130,8 +133,8 @@ python ./scripts/voice_cloner.py \
 
 ## 4. 不可违背的质量铁律与验收门禁
 1. **真 1.0× 镜头 + 1080p CRF 14 + 纯净教学声场**：禁止破坏上下文的平移裁切；默认不加 BGM 保持纯净专业教学声场；逐句用 `at_src_t` 锚定点击，避免「话说完了还没点」。
-2. **口播字幕分离与 F5-TTS 防错铁律（`text` vs `spoken`）**：
-   - 字幕 `text` 永远保持教材规范用字，严禁泄漏 `/`, `//`, `[hang2]`, `[p:0.3]` 或同音别字；`spoken` 统一使用 `/`、`//` 控制停顿粒度，并用 `字[pinyin]`（如 `弹[tan2]窗`、`行[hang2]`、`重[chong2]`、`为[wei2]`）精准指定多音字，详见 [避坑与双检手册](./references/qa_and_pitfalls.md)。
+2. **口播字幕分离与 Qwen3-TTS 防错铁律（`text` vs `spoken`）**：
+   - 字幕 `text` 永远保持教材规范用字，严禁泄漏 `/`, `//`, `[hang2]`, `[p:0.3]` 或同音替换字；`spoken` 统一使用 `/`、`//`、`///` 或 `[p:秒]` 控制停顿，并用 `字[pinyin]`（如 `弹[tan2]窗`、`行[hang2]`、`重[chong2]`、`为[wei2]`、`奇[ji1]数`）显式指定多音字，由 `Qwen3PolyphoneResolver` 自动判音并在内部 TTS 文本无痕映射，详见 [避坑与双检手册](./references/qa_and_pitfalls.md)。
    - 必须先过 `preflight_audit.py` 并实听修改块 `.wav` 后再渲染。
 3. **录屏纯净度与教材双核对**：写文案前同时核对 Word 文档与真实录屏点击，绝不编造未执行的操作；严禁剪入桌面、Word、录屏浮窗、UAC 黑屏、报错页、个人邮箱手机号或「点下载后又点取消」画面。
 4. **标注坐标防偏移与防孤立**：面板拖拽/下拉展开/弹窗切换后，必须将 `src_t0` 设在画面彻底稳定之后；同组 `box`+`check`+`callout` 必须共用 `"group"`，渲染日志出现非预期 `[ROI-KILLED]` 须及时排查修复；换 PPT 页必清空重测旧坐标。

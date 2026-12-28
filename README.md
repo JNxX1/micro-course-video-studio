@@ -33,7 +33,7 @@
 ## 核心特性
 
 - **本地高保真声音克隆 + 两阶段多音字自动判音映射 + 录棚级黑背景降噪（`voice_cloner.py`）**：
-  - 默认搭载 **`Qwen3-TTS-12Hz-0.6B-Base`**（仅 `2.34 GB`、99.5% 音色还原度、真人级自然呼吸停顿，复用 `create_voice_clone_prompt` 单次声纹编码与 `<work_dir>/line_cache/<sha256>.wav` 单句哈希缓存；同时保留 `--engine f5tts` 兼容备用）；
+  - 默认搭载 **`Qwen3-TTS-12Hz-0.6B-Base`**（仅 `2.34 GB`、99.5% 音色还原度、真人级自然呼吸停顿，复用 `create_voice_clone_prompt` 单次声纹编码与 `<work_dir>/line_cache/<sha256>.wav` 单句哈希缓存）；
   - **两阶段多音字自动判音映射（`Qwen3PolyphoneResolver`）**：阶段 1 优先读取显式 `字[pinyin]` 并结合 80+ 计算机/机器学习高频多音词库自动语境判音（`五行/去重/弹出/作为/调节/调用/奇数` 等，零误伤 `运行/权重/为了`）；阶段 2 仅在送入 TTS 的内部文本无痕映射为同声调单音汉字（如 `行→航`、`重→崇`、`弹→谈`、`奇→基`），**画面字幕 `text` 与 `.srt` 100% 保持原字不泄漏**；
   - **录棚级黑背景降噪防割裂（`denoise_studio_floor`）**：内置 `115 Hz` 低切 + 自适应 STFT 维纳底噪抑制 + `35ms` 余弦淡入淡出，彻底消除“一说话带微弱房间底噪、句间停顿骤断”的噪声门呼吸感。
 - **宽屏暗夜圆角算法原理动画引擎（`kind: "anim_html"` · `anim_renderer.py` + `anim_kit.js`）**：
@@ -93,8 +93,10 @@ conda activate mcvs
 pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu121
 pip install -r requirements.txt
 
-# 一键从 ModelScope 高速下载 F5TTS_v1_Base + Vocos 离线模型到 ./models/
-python scripts/setup_models.py --models-dir ./models
+# 安装 Qwen3-TTS 推理包并下载 Qwen3-TTS-12Hz-0.6B-Base（仅 2.34 GB）到本地目录
+pip install qwen-tts
+# 设置离线模型路径环境变量（例：D:\mcvs_tts_models\Qwen3-TTS-12Hz-0.6B-Base）
+export MCVS_QWEN3_MODEL_DIR="./models/Qwen3-TTS-12Hz-0.6B-Base"
 ```
 
 ### 第二步：导出 PPT、分析录屏并编写课程脚本 JSON
@@ -164,11 +166,11 @@ micro-course-video-studio/
 │   ├── demo_git_whiteboard.jpg
 │   └── demo_outro_whiteboard.jpg
 ├── scripts/
-│   ├── setup_models.py          # 一键从 ModelScope 下载离线 F5-TTS 与 Vocos
+│   ├── setup_models.py          # 可选：离线模型目录初始化辅助脚本
 │   ├── export_ppt.py            # PPTX -> 1080p PNG 导出器
 │   ├── inspect_video.py         # 4x4 切屏全景图 / 100px 坐标网格 / 成片抽帧验收工具
 │   ├── preflight_audit.py       # 渲染前一键体检（多音字/英文陷阱/字幕泄露/同步/ROI）
-│   ├── voice_cloner.py          # 本地 F5-TTS 零样本语音克隆 + 单句内容哈希缓存
+│   ├── voice_cloner.py          # 本地 Qwen3-TTS 零样本声音克隆 + 两阶段多音字判音 + 维纳黑背景降噪 + 单句缓存
 │   ├── whiteboard_fx.py         # 白板手绘、缓动聚光、点击波纹、进度条、高亮字幕与白板结尾引擎
 │   ├── code_renderer.py         # 完整源码自动滚动 + CJK 安全词法高亮
 │   ├── terminal_renderer.py     # 动画终端 + PyCharm 目录树分屏 + d.textlength 零偏移划重点
@@ -181,14 +183,14 @@ micro-course-video-studio/
 └── skill/
     ├── SKILL.md                 # 可直接导入 Antigravity 的 Agent Skill 说明书
     └── references/
-        └── qa_and_pitfalls.md   # F5-TTS 多音字/英文防错表、录屏审核清单与双智能体 QA 模板
+        └── qa_and_pitfalls.md   # Qwen3-TTS 多音字/英文防错表、录屏审核清单与双智能体 QA 模板
 ```
 
 ---
 
 ## 致谢与参考
 
-- 语音克隆引擎：[SWivid/F5-TTS](https://github.com/SWivid/F5-TTS) & [charactr/vocos](https://github.com/gemelo-ai/vocos)
+- 语音克隆引擎：[QwenLM/Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS)（`Qwen3-TTS-12Hz-0.6B-Base`）
 - 白板手绘讲解视觉灵感：[lemomo-ai/lemo-opuscar](https://github.com/lemomo-ai/lemo-opuscar)
 
 ## License
