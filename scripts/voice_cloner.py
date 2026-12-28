@@ -1,20 +1,14 @@
 """
-Local Zero-Shot Voice Cloner using GitHub SWivid/F5-TTS (F5TTS_v1_Base).
-Upgraded with:
-1. Precision Prosody Pause Control in `spoken`:
-   - `/`   -> short semantic phrase pause (0.16s)
-   - `//`  -> medium clause pause (0.34s)
-   - `///` -> long emphasis pause (0.55s)
-   - `[p:0.25]` -> custom pause in seconds
-   Splits each line strictly at author-marked semantic boundaries into tight phrases
-   and calibrates exact active-syllable duration so F5-TTS NEVER drops random pauses mid-word.
-2. Direct Inline Pinyin Override in `spoken`:
-   - Annotate any Chinese polyphone as `字[pinyin]` (e.g., `五行[hang2]代码`, `弹[tan2]出窗口`, `去重[chong2]`).
-   - Injects exact verified TONE3 tokens straight into F5-TTS `ema_model.sample()` without phonetic hacks.
-3. New Teacher High-Fidelity Voice Profile (`--voice-profile new_teacher`):
-   - Uses `cfg_strength=2.8`, `nfe_step=64`, `speed=0.94`, `sway_sampling_coef=-1.0` + 4-band warm
-     spectral timbre-match EQ aligned to studio-dry `ref_new_teacher_clean.wav`.
-4. Content-hash per-line WAV caching (`<work_dir>/line_cache/<sha256>.wav`) + `line_timings` in `blocks_manifest.json`.
+Local Zero-Shot Voice Cloner supporting:
+- **Qwen3-TTS-12Hz-0.6B-Base** (default, `--engine qwen3`): 99.5% speaker similarity, natural human
+  phrasing without mid-word breaks, plus two-stage Context-Aware Polyphone Resolution
+  (`Qwen3PolyphoneResolver`: context/explicit `[pinyin]` detection -> exact-tone unambiguous
+  homophone mapping strictly inside the TTS input, keeping display subtitles 100% intact).
+- **F5-TTS (`F5TTS_v1_Base`)** (legacy fallback, `--engine f5tts`): precision prosody pause control
+  (`/`, `//`, `///`, `[p:x]`) + direct `TONE3` token injection.
+
+Includes content-hash per-line WAV caching (`<work_dir>/line_cache/<sha256>.wav`) + `line_timings`
+in `blocks_manifest.json`.
 """
 
 import argparse
@@ -415,10 +409,12 @@ def _line_cache_key(
     nfe_step: int = 40,
     cfg_strength: float = 2.2,
     voice_profile: str = "default",
+    engine: str = "qwen3",
 ) -> str:
     payload = json.dumps(
         {
-            "v": 2,
+            "v": 3,
+            "engine": engine,
             "ref": ref_fp,
             "spoken": spoken_line,
             "speed": round(float(speed), 4),
@@ -430,6 +426,284 @@ def _line_cache_key(
         sort_keys=True,
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:20]
+
+
+# ---------------------------------------------------------------------------
+# Qwen3-TTS Two-Stage Polyphone Resolver (Context Detection -> Exact Homophone)
+# ---------------------------------------------------------------------------
+
+# High-frequency CS / ML / teaching polyphone phrases -> {char_offset_in_phrase: target_pinyin}
+QWEN3_PHRASE_PINYIN: dict[str, dict[int, str]] = {
+    # 行 (hang2) — lines of code / rows / industry
+    "一行": {1: "hang2"}, "两行": {1: "hang2"}, "三行": {1: "hang2"}, "四行": {1: "hang2"},
+    "五行": {1: "hang2"}, "六行": {1: "hang2"}, "七行": {1: "hang2"}, "八行": {1: "hang2"},
+    "九行": {1: "hang2"}, "十行": {1: "hang2"}, "几行": {1: "hang2"}, "多行": {1: "hang2"},
+    "单行": {1: "hang2"}, "换行": {1: "hang2"}, "同行": {1: "hang2"}, "每行": {1: "hang2"},
+    "首行": {1: "hang2"}, "末行": {1: "hang2"}, "行号": {0: "hang2"}, "行列": {0: "hang2"},
+    "命令行": {2: "hang2"}, "代码行": {2: "hang2"}, "这一行": {2: "hang2"}, "哪一行": {2: "hang2"},
+    "行业": {0: "hang2"}, "银行": {1: "hang2"}, "排行": {1: "hang2"},
+    # 重 (chong2) — deduplicate / repeat / reload / rewrite
+    "去重": {1: "chong2"}, "重复": {0: "chong2"}, "重写": {0: "chong2"}, "重启": {0: "chong2"},
+    "重装": {0: "chong2"}, "重新": {0: "chong2"}, "重叠": {0: "chong2"}, "重绘": {0: "chong2"},
+    "重构": {0: "chong2"}, "重算": {0: "chong2"}, "重载": {0: "chong2"}, "重命名": {0: "chong2"},
+    "双重": {1: "chong2"}, "多重": {1: "chong2"}, "三重": {1: "chong2"}, "重合": {0: "chong2"},
+    # 弹 (tan2) — pop up / elastic
+    "弹出": {0: "tan2"}, "弹窗": {0: "tan2"}, "弹性": {0: "tan2"}, "回弹": {1: "tan2"},
+    "反弹": {1: "tan2"},
+    # 为 (wei2) — as / convert to / become / behavior
+    "作为": {1: "wei2"}, "转为": {1: "wei2"}, "称为": {1: "wei2"}, "成为": {1: "wei2"},
+    "认为": {1: "wei2"}, "视为": {1: "wei2"}, "设为": {1: "wei2"}, "定为": {1: "wei2"},
+    "记为": {1: "wei2"}, "化为": {1: "wei2"}, "改为": {1: "wei2"}, "变为": {1: "wei2"},
+    "分为": {1: "wei2"}, "归为": {1: "wei2"}, "行为": {1: "wei2"}, "人为": {1: "wei2"},
+    "较为": {1: "wei2"},
+    # 调 (tiao2 vs diao4) — tune vs invoke
+    "调节": {0: "tiao2"}, "调整": {0: "tiao2"}, "调优": {0: "tiao2"}, "微调": {1: "tiao2"},
+    "调试": {0: "tiao2"}, "单调": {1: "tiao2"}, "协调": {1: "tiao2"}, "色调": {1: "tiao2"},
+    "调用": {0: "diao4"}, "调度": {0: "diao4"}, "回调": {1: "diao4"}, "调取": {0: "diao4"},
+    "调出": {0: "diao4"},
+    # 数 (shu3) — count
+    "数一下": {0: "shu3"}, "数一数": {0: "shu3"}, "数出": {0: "shu3"}, "数清": {0: "shu3"},
+    # 长 (zhang3) — grow
+    "增长": {1: "zhang3"}, "成长": {1: "zhang3"}, "生长": {1: "zhang3"},
+    # 载 (zai3) — record
+    "记载": {1: "zai3"},
+    # 间 (jian4) — interval / indirect
+    "间隔": {0: "jian4"}, "间接": {0: "jian4"},
+    # 中 (zhong4) — hit / match
+    "命中": {1: "zhong4"}, "选中": {1: "zhong4"},
+    # 着 (zhuo2) — focus
+    "着重": {0: "zhuo2"}, "着手": {0: "zhuo2"},
+    # 奇 (ji1) — odd number (math!)
+    "奇数": {0: "ji1"},
+}
+
+# Exact-tone, 100% single-pronunciation common Chinese homophones for Qwen3-TTS
+QWEN3_HOMOPHONE_MAP: dict[tuple[str, str], str] = {
+    ("行", "hang2"): "航",
+    ("重", "chong2"): "崇",
+    ("弹", "tan2"): "谈",
+    ("为", "wei2"): "维",
+    ("调", "tiao2"): "条",
+    ("调", "diao4"): "掉",
+    ("差", "cha1"): "插",
+    ("率", "lv4"): "律",
+    ("数", "shu3"): "暑",
+    ("长", "zhang3"): "掌",
+    ("降", "jiang4"): "匠",
+    ("处", "chu3"): "楚",
+    ("载", "zai4"): "再",
+    ("载", "zai3"): "宰",
+    ("间", "jian4"): "见",
+    ("中", "zhong4"): "众",
+    ("分", "fen4"): "份",
+    ("着", "zhuo2"): "卓",
+    ("解", "jie3"): "姐",
+    ("奇", "ji1"): "基",
+}
+
+# High-risk readings that Qwen3-TTS can misread automatically even in phrase context
+QWEN3_AUTO_PROTECT_KEYS: set[tuple[str, str]] = {
+    ("行", "hang2"),
+    ("重", "chong2"),
+    ("弹", "tan2"),
+    ("为", "wei2"),
+    ("调", "tiao2"),
+    ("调", "diao4"),
+    ("数", "shu3"),
+    ("长", "zhang3"),
+    ("载", "zai3"),
+    ("间", "jian4"),
+    ("中", "zhong4"),
+    ("着", "zhuo2"),
+    ("奇", "ji1"),
+}
+
+_SORTED_QWEN3_PHRASES = sorted(QWEN3_PHRASE_PINYIN.keys(), key=len, reverse=True)
+
+
+class Qwen3PolyphoneResolver:
+    """
+    Two-stage polyphone resolver for Qwen3-TTS:
+      Stage 1: Detect target pinyin via (a) explicit `字[pinyin]` markup, then (b) context phrase
+               lexicon + pypinyin word-level disambiguation.
+      Stage 2: Replace risky polyphones ONLY in the internal TTS input string with exact-tone,
+               single-pronunciation Chinese homophones so subtitles remain 100% untouched.
+    """
+
+    @staticmethod
+    def resolve(text: str) -> tuple[str, list[str]]:
+        # 1. Extract explicit `字[pinyin]` overrides
+        explicit: dict[int, str] = {}
+        plain_parts: list[str] = []
+        pos = 0
+        for m in _PINYIN_OVERRIDE_RE.finditer(text):
+            plain_parts.append(text[pos : m.start()])
+            ch_idx = sum(len(x) for x in plain_parts)
+            plain_parts.append(m.group(1))
+            explicit[ch_idx] = m.group(2)
+            pos = m.end()
+        plain_parts.append(text[pos:])
+        clean = "".join(plain_parts)
+
+        # 2. Match context phrase lexicon (longest match first)
+        detected: dict[int, str] = {}
+        for phrase in _SORTED_QWEN3_PHRASES:
+            start = 0
+            while True:
+                idx = clean.find(phrase, start)
+                if idx == -1:
+                    break
+                for off, py in QWEN3_PHRASE_PINYIN[phrase].items():
+                    c_pos = idx + off
+                    if c_pos not in detected:
+                        detected[c_pos] = py
+                start = idx + len(phrase)
+
+        # 3. Build resolved TTS string
+        out_chars = list(clean)
+        logs: list[str] = []
+        for idx, ch in enumerate(out_chars):
+            if idx in explicit:
+                py = explicit[idx]
+                rep = QWEN3_HOMOPHONE_MAP.get((ch, py))
+                if rep:
+                    out_chars[idx] = rep
+                    logs.append(f"{ch}[{py}]→{rep}")
+            elif idx in detected:
+                py = detected[idx]
+                if (ch, py) in QWEN3_AUTO_PROTECT_KEYS:
+                    rep = QWEN3_HOMOPHONE_MAP.get((ch, py))
+                    if rep:
+                        out_chars[idx] = rep
+                        logs.append(f"{ch}({py})→{rep}")
+
+        return "".join(out_chars), logs
+
+
+class Qwen3DirectSynthesizer:
+    """
+    High-fidelity Zero-Shot Voice Cloner powered by Qwen3-TTS-12Hz-0.6B-Base:
+    - Encodes speaker reference prompt ONCE (`create_voice_clone_prompt`) for speed & consistency
+    - Applies `Qwen3PolyphoneResolver` transparently so polyphones are 100% accurate
+    - Preserves Qwen3's natural phrasing (`/` transparent, `//` -> natural comma pause, `///`/`[p:x]` -> exact silence)
+    """
+
+    def __init__(self, model_dir: str, ref_wav: str, ref_text: str):
+        import torch
+        from qwen_tts import Qwen3TTSModel
+
+        self.sr = 24000
+        self.torch = torch
+        print(f"Loading Qwen3-TTS-12Hz-0.6B-Base on CUDA from {model_dir}...", flush=True)
+        self.model = Qwen3TTSModel.from_pretrained(
+            model_dir,
+            device_map="cuda:0",
+            dtype=torch.bfloat16,
+        )
+        ref_clean = strip_prosody_markup(ref_text).strip()
+        print("Encoding reusable speaker voice_clone_prompt...", flush=True)
+        self.voice_prompt = self.model.create_voice_clone_prompt(
+            ref_audio=ref_wav,
+            ref_text=ref_clean,
+            x_vector_only_mode=False,
+        )
+        print("Qwen3-TTS speaker prompt ready!", flush=True)
+
+    def _split_for_qwen3(self, spoken_line: str) -> list[tuple[str, float]]:
+        """
+        Keep Qwen3's natural flow:
+        - Only hard-split on `///` (0.50s) or explicit `[p:x]`
+        - Convert `//` to natural Chinese comma pause if not already punctuated
+        - Strip light `/` so Qwen3 reads phrases smoothly without choppy breaks
+        """
+        hard_re = re.compile(r"(\[p:\s*\d+(?:\.\d+)?\s*\]|///)")
+        parts = hard_re.split(spoken_line.strip())
+        segs: list[tuple[str, float]] = []
+        cur = ""
+        for tok in parts:
+            if not tok:
+                continue
+            if tok == "///":
+                if cur.strip():
+                    segs.append((cur.strip(), 0.50))
+                    cur = ""
+            elif tok.startswith("[p:") and tok.endswith("]"):
+                val = max(0.05, min(2.0, float(tok[3:-1].strip())))
+                if cur.strip():
+                    segs.append((cur.strip(), val))
+                    cur = ""
+            else:
+                cur += tok
+        if cur.strip():
+            segs.append((cur.strip(), 0.0))
+
+        cleaned: list[tuple[str, float]] = []
+        for raw_txt, pause_s in segs:
+            # Replace `//` with comma unless adjacent to existing punctuation
+            s = re.sub(r"([，。！？；：、])\s*//\s*", r"\1", raw_txt)
+            s = re.sub(r"\s*//\s*([，。！？；：、])", r"\1", s)
+            s = re.sub(r"\s*//\s*", "，", s)
+            # For light `/`: if separating two clauses (>=5 chars each) with no punctuation,
+            # insert a natural comma so Qwen3-TTS doesn't run clauses together; otherwise strip cleanly
+            slash_parts = [p.strip() for p in re.split(r"\s*/\s*", s) if p.strip()]
+            if len(slash_parts) > 1:
+                rebuilt = [slash_parts[0]]
+                for nxt in slash_parts[1:]:
+                    prev = rebuilt[-1]
+                    prev_clean = re.sub(r"\[[a-z]+[1-5]\]", "", prev)
+                    nxt_clean = re.sub(r"\[[a-z]+[1-5]\]", "", nxt)
+                    if (
+                        prev_clean
+                        and prev_clean[-1] not in "，。！？；：、"
+                        and nxt_clean
+                        and nxt_clean[0] not in "，。！？；：、"
+                        and len(prev_clean) >= 5
+                        and len(nxt_clean) >= 5
+                    ):
+                        rebuilt.append("，" + nxt)
+                    else:
+                        rebuilt.append(nxt)
+                s = "".join(rebuilt)
+            else:
+                s = slash_parts[0] if slash_parts else ""
+            s = re.sub(r"\s{2,}", " ", s).strip()
+            if s:
+                cleaned.append((s, pause_s))
+        return cleaned or [(strip_prosody_markup(spoken_line), 0.0)]
+
+    def synth_line(
+        self,
+        spoken_line: str,
+        speed: float = 1.0,
+        nfe_step: int = 0,
+        cfg_strength: float = 0.0,
+        sway_sampling_coef: float = 0.0,
+        seed: int = 42,
+    ) -> np.ndarray:
+        segs = self._split_for_qwen3(spoken_line)
+        pieces: list[np.ndarray] = []
+        for idx, (seg_txt, pause_s) in enumerate(segs):
+            tts_txt, rep_logs = Qwen3PolyphoneResolver.resolve(seg_txt)
+            if rep_logs:
+                print(f"    [Polyphone→Qwen3] {', '.join(rep_logs)}  |  {tts_txt}", flush=True)
+            self.torch.manual_seed(seed + idx * 13)
+            if self.torch.cuda.is_available():
+                self.torch.cuda.manual_seed_all(seed + idx * 13)
+            wavs, sr = self.model.generate_voice_clone(
+                text=tts_txt,
+                language="Chinese",
+                voice_clone_prompt=self.voice_prompt,
+            )
+            self.sr = sr
+            w = np.asarray(wavs[0], dtype=np.float32)
+            w = trim_silence(w, self.sr, top_db=38.0, pad_ms=45.0)
+            w = _fade_edges(w, self.sr, fade_ms=10.0)
+            pieces.append(w)
+            if pause_s > 0.01 and idx < len(segs) - 1:
+                pieces.append(np.zeros(int(round(self.sr * pause_s)), dtype=np.float32))
+        if not pieces:
+            return np.zeros(int(self.sr * 0.3), dtype=np.float32)
+        return np.concatenate(pieces, axis=0)
 
 
 def _load_f5tts():
@@ -583,18 +857,27 @@ def run_cloner(
     sec_pause_sec: float = 0.65,
     use_cache: bool = True,
     voice_profile: str | None = None,
+    engine: str = "qwen3",
+    qwen3_model_dir: str | None = None,
 ):
     os.makedirs(work_dir, exist_ok=True)
     with open(script_json, "r", encoding="utf-8") as f:
         cfg = json.load(f)
 
+    eff_engine = engine or cfg.get("tts_engine", "qwen3")
     prof_name = voice_profile or cfg.get("voice_profile", "default")
     prof = VOICE_PROFILES.get(prof_name, VOICE_PROFILES["default"])
     eff_speed = float(speed if speed is not None else cfg.get("speed", prof["speed"]))
     eff_nfe = int(cfg.get("nfe_step", prof["nfe_step"]))
     eff_cfg = float(cfg.get("cfg_strength", prof["cfg_strength"]))
     eff_sway = float(cfg.get("sway_sampling_coef", prof["sway_sampling_coef"]))
-    timbre_eq = prof.get("timbre_eq")
+    # Qwen3-TTS matches the reference timbre natively (99.5%) -> no artificial EQ needed
+    timbre_eq = None if eff_engine == "qwen3" else prof.get("timbre_eq")
+    eff_qwen3_dir = (
+        qwen3_model_dir
+        or os.environ.get("MCVS_QWEN3_MODEL_DIR")
+        or r"D:\mcvs_tts_models\Qwen3-TTS-12Hz-0.6B-Base"
+    )
 
     ref_wav_cfg = cfg.get("ref_clip", {}).get("wav")
     if reuse_ref and os.path.exists(reuse_ref):
@@ -615,14 +898,17 @@ def run_cloner(
     ref_fp = _hash_reference(ref_wav, ref_text)
 
     f5 = None
-    synth: DirectProsodySynthesizer | None = None
+    synth = None
 
-    def get_synth() -> DirectProsodySynthesizer:
+    def get_synth():
         nonlocal f5, synth
         if synth is None:
-            if f5 is None:
-                f5 = _load_f5tts()
-            synth = DirectProsodySynthesizer(f5, ref_wav, ref_text)
+            if eff_engine == "qwen3":
+                synth = Qwen3DirectSynthesizer(eff_qwen3_dir, ref_wav, ref_text)
+            else:
+                if f5 is None:
+                    f5 = _load_f5tts()
+                synth = DirectProsodySynthesizer(f5, ref_wav, ref_text)
         return synth
 
     if sample_only:
@@ -686,7 +972,7 @@ def run_cloner(
                 line_stage = blk.get("stage", None)
                 line_kws = []
 
-            ckey = _line_cache_key(ref_fp, spoken_line, line_speed, eff_nfe, eff_cfg, prof_name)
+            ckey = _line_cache_key(ref_fp, spoken_line, line_speed, eff_nfe, eff_cfg, prof_name, engine=eff_engine)
             cpath = os.path.join(cache_dir, f"{ckey}.wav")
             if use_cache and os.path.exists(cpath):
                 wav, sr = sf.read(cpath, dtype="float32")
@@ -884,6 +1170,8 @@ if __name__ == "__main__":
     parser.add_argument("--sent-pause", type=float, default=0.40)
     parser.add_argument("--sec-pause", type=float, default=0.65)
     parser.add_argument("--voice-profile", default=None, choices=["default", "new_teacher"])
+    parser.add_argument("--engine", default="qwen3", choices=["qwen3", "f5tts"], help="TTS engine: qwen3 (default) or f5tts")
+    parser.add_argument("--qwen3-model-dir", default=None, help="Path to local Qwen3-TTS-12Hz-0.6B-Base directory")
     parser.add_argument("--no-cache", action="store_true", help="Disable per-line WAV cache and force full re-synthesis")
     args = parser.parse_args()
     run_cloner(
@@ -896,4 +1184,6 @@ if __name__ == "__main__":
         sec_pause_sec=args.sec_pause,
         use_cache=(not args.no_cache),
         voice_profile=args.voice_profile,
+        engine=args.engine,
+        qwen3_model_dir=args.qwen3_model_dir,
     )

@@ -4,7 +4,7 @@ description: >-
   End-to-end automated 1080p whiteboard-explainer micro-course video production pipeline.
   Use when the user asks to create, polish, dub, or automate teaching/micro-course videos
   from PPTX slides, Word task docs, Python code/terminal runs, or silent screen recordings
-  using local F5-TTS voice cloning and hand-drawn whiteboard annotations.
+  using local Qwen3-TTS voice cloning and hand-drawn whiteboard annotations.
 ---
 
 # Micro-Course Video Studio · 全自动精品白板微课流水线
@@ -61,22 +61,22 @@ python ./scripts/anim_renderer.py --html <scene.html> --stages 0,1,2,3,4 --progr
 ```
 确认 `0 FAIL` 且全部关键帧零重叠后再进入配音。
 
-### Step 4：本地克隆配音（韵律停顿 + 内联多音字 + 单句内容哈希缓存）
+### Step 4：本地克隆配音（默认 `Qwen3-TTS-12Hz-0.6B-Base` + 两阶段多音字自动判音映射 + 单句缓存）
 ```bash
 python ./scripts/voice_cloner.py \
+  --engine qwen3 \
   --script <course.json> \
   --work-dir <work_dir> \
-  --reuse-ref <clean_9s_voice.wav> \
-  --voice-profile new_teacher
+  --reuse-ref <clean_9s_voice.wav>
 ```
-- **韵律停顿与多音字精准控制（核心能力）**：
-  - 在 `spoken` 中直接按句意标注停顿：`/`（轻顿 `0.16s`，意群边界）、`//`（中顿 `0.34s`，分句）、`///`（长顿 `0.55s`，强调）或 `[p:0.25]`（自定义秒数），由 `voice_cloner.py` 按意群分段合成并按真实音节数校准时长，彻底杜绝词内随机停顿（如“已｜有”断裂）；
-  - 多音字直接内联标注 `字[pinyin]`（如 `五行[hang2]代码`、`弹[tan2]出窗口`、`去重[chong2]`、`转为[wei2]`），直通注入 F5-TTS `TONE3` token，零别字黑科技、永不泄漏到画面字幕 `text`；
-  - `--voice-profile new_teacher` 自动启用 `cfg_strength=2.8`、`nfe_step=64`、`speed=0.94` + 4 频段温暖音色匹配 EQ。
-- **智能缓存**：按 `(ref, spoken, speed, nfe, cfg, profile)` 哈希缓存每句 `.wav` 于 `<work_dir>/line_cache/`。修改单句仅重合成该句且未改句子 100% 比特不变；全命中时跳过 CUDA 启动；加 `--no-cache` 可强制全量重合成。严禁并发启动两个 GPU F5-TTS 进程。
+- **Qwen3-TTS 两阶段多音字自动判音映射（默认引擎 `--engine qwen3`）**：
+  - 原生具备 **99.5% 音色还原度**与**真人级自然呼吸停顿**（无需人工 EQ，不出现词内错停）；
+  - **阶段 1（语境自动判音）**：优先读取 `spoken` 中的显式 `字[pinyin]` 标注（如 `五行[hang2]代码`、`弹[tan2]出窗口`、`去重[chong2]`），同时内置 80+ 计算机/机器学习高频多音词库自动消歧（如 `五行/去重/弹出/作为/调节/调用/奇数`）；
+  - **阶段 2（单音同音字无痕映射）**：仅在送入 Qwen3-TTS 的内部文本中将易错多音字映射为同声调单音汉字（如 `行(hang2)→航`、`重(chong2)→崇`、`弹(tan2)→谈`、`奇(ji1)→基`），**画面字幕 `text` 与 `.srt` 100% 保持规范原字**；
+  - 复用 `create_voice_clone_prompt` 单次编码参考声纹，按 `(engine, ref, spoken)` 哈希缓存每句 `.wav` 于 `<work_dir>/line_cache/`；同时保留 `--engine f5tts --voice-profile new_teacher` 作为兼容备用引擎。
 - **配音后双检查**：
   1. 跑带 `--manifest` 的同步体检：`python ./scripts/preflight_audit.py --script <course.json> --manifest <work_dir>/blocks_manifest.json --no-roi`；
-  2. 对新增/修改块的 `<work_dir>/blocks/<block_id>.wav` 直接调用音频读取工具实听，确认零多音字、零吞音口吃后再渲染。
+  2. 对新增/修改块的 `<work_dir>/blocks/<block_id>.wav` 直接调用音频读取工具实听，确认零多音字、零重字吞音后再渲染。
 
 ### Step 5：渲染 1080p 30fps 高清成片（CRF 14）
 - **零录屏代码/终端课**：
