@@ -133,6 +133,45 @@ def _fade_edges(wav: np.ndarray, sr: int, fade_ms: float = 12.0) -> np.ndarray:
     return out
 
 
+def denoise_studio_floor(
+    wav: np.ndarray,
+    sr: int,
+    strength: float = 2.8,
+    floor_gain: float = 0.025,
+) -> np.ndarray:
+    """
+    Eliminate subtle neural-codec / room-tone hiss floor during speech so transitions into
+    digital silence between lines have zero noise-gate pumping ('一说话就带底噪、停顿就断').
+    Pure scipy STFT Wiener spectral floor suppression + 115 Hz sub-vocal highpass.
+    """
+    if len(wav) < 2048:
+        return wav
+    from scipy.signal import stft, istft, butter, sosfiltfilt
+
+    sos = butter(4, 115.0 / (0.5 * sr), btype="highpass", output="sos")
+    x = sosfiltfilt(sos, wav.astype(np.float64)).astype(np.float32)
+
+    nperseg = 1024 if sr >= 24000 else 512
+    noverlap = nperseg * 3 // 4
+    _, _, Z = stft(x, fs=sr, nperseg=nperseg, noverlap=noverlap, window="hann")
+    mag = np.abs(Z)
+    frame_e = np.mean(mag ** 2, axis=0)
+    nz = frame_e[frame_e > 1e-10]
+    if len(nz) > 20:
+        thresh = np.percentile(nz, 15.0)
+        noise_frames = mag[:, (frame_e > 1e-10) & (frame_e <= thresh)]
+        noise_psd = np.percentile(noise_frames ** 2, 75.0, axis=1, keepdims=True)
+        sig_psd = mag ** 2
+        snr = np.maximum(sig_psd - strength * noise_psd, 0.0) / (sig_psd + 1e-12)
+        gain = np.maximum(snr, floor_gain)
+        if gain.shape[1] >= 5:
+            k = np.array([0.1, 0.2, 0.4, 0.2, 0.1], dtype=np.float32)
+            gain = np.apply_along_axis(lambda r: np.convolve(r, k, mode="same"), 1, gain)
+        _, y = istft(Z * gain, fs=sr, nperseg=nperseg, noverlap=noverlap, window="hann")
+        return y[: len(wav)].astype(np.float32)
+    return x
+
+
 def _estimate_syllables(text: str) -> float:
     """Estimate spoken syllable count cleanly across Chinese, numbers, and English tech terms."""
     clean = strip_prosody_markup(text)
@@ -696,8 +735,9 @@ class Qwen3DirectSynthesizer:
             )
             self.sr = sr
             w = np.asarray(wavs[0], dtype=np.float32)
-            w = trim_silence(w, self.sr, top_db=38.0, pad_ms=45.0)
-            w = _fade_edges(w, self.sr, fade_ms=10.0)
+            w = denoise_studio_floor(w, self.sr)
+            w = trim_silence(w, self.sr, top_db=38.0, pad_ms=55.0)
+            w = _fade_edges(w, self.sr, fade_ms=35.0)
             pieces.append(w)
             if pause_s > 0.01 and idx < len(segs) - 1:
                 pieces.append(np.zeros(int(round(self.sr * pause_s)), dtype=np.float32))
