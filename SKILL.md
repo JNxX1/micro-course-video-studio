@@ -73,6 +73,7 @@ python ./scripts/voice_cloner.py \
   - 原生具备 **99.5% 音色还原度**与**真人级自然呼吸停顿**（无需人工 EQ，不出现词内错停）；
   - **阶段 1（语境自动判音）**：优先读取 `spoken` 中的显式 `字[pinyin]` 标注（如 `五行[hang2]代码`、`弹[tan2]出窗口`、`去重[chong2]`），同时内置 80+ 计算机/机器学习高频多音词库自动消歧（如 `五行/去重/弹出/作为/调节/调用/奇数`）；
   - **阶段 2（单音同音字无痕映射）**：仅在送入 Qwen3-TTS 的内部文本中将易错多音字映射为同声调单音汉字（如 `行(hang2)→航`、`重(chong2)→崇`、`弹(tan2)→谈`、`奇(ji1)→基`），**画面字幕 `text` 与 `.srt` 100% 保持规范原字**；
+  - **录棚级黑背景降噪防割裂（`denoise_studio_floor`）**：内置 `115 Hz` 低切 + 自适应 STFT 维纳底噪抑制 + `35ms` 余弦平滑淡入淡出，彻底消除神经网络克隆声音“一说话带微弱房间底噪、句间停顿骤断”的噪声门呼吸割裂感；
   - 复用 `create_voice_clone_prompt` 单次编码参考声纹，按 `(engine, ref, spoken)` 哈希缓存每句 `.wav` 于 `<work_dir>/line_cache/`；同时保留 `--engine f5tts --voice-profile new_teacher` 作为兼容备用引擎。
 - **配音后双检查**：
   1. 跑带 `--manifest` 的同步体检：`python ./scripts/preflight_audit.py --script <course.json> --manifest <work_dir>/blocks_manifest.json --no-roi`；

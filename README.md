@@ -4,7 +4,7 @@
 
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
-[![F5-TTS](https://img.shields.io/badge/Voice-F5--TTS%20Offline-orange.svg)](https://github.com/SWivid/F5-TTS)
+[![Qwen3-TTS](https://img.shields.io/badge/Voice-Qwen3--TTS%200.6B%20Offline-orange.svg)](https://github.com/QwenLM/Qwen3-TTS)
 
 ---
 
@@ -32,10 +32,10 @@
 
 ## 核心特性
 
-- **口播韵律停顿控制 + 内联多音字拼音直通覆写（`voice_cloner.py`）**：
-  - 在 `spoken` 中按句意标注 `/`（轻顿 `0.16s`）、`//`（中顿 `0.34s`）、`///`（长顿 `0.55s`）或 `[p:秒]`，引擎自动按意群分段合成并按**真实活跃音节时长校准**，彻底解决 F5-TTS 词内随机停顿（如把“已有”拆成“已｜有”）；
-  - 高危多音字直接内联标注 `字[pinyin]`（如 `五行[hang2]代码`、`弹[tan2]出窗口`、`去重[chong2]`、`转为[wei2]`），直通注入 F5-TTS `vocab.txt` 标准 `TONE3` token，零别字黑科技、字幕永不泄漏；
-  - 支持 `--voice-profile new_teacher` 高保真音色预设（`cfg_strength=2.8`、`nfe_step=64`、`speed=0.94` + 4 频段温暖音色匹配 EQ）与 `<work_dir>/line_cache/<sha256>.wav` 单句哈希缓存。
+- **本地高保真声音克隆 + 两阶段多音字自动判音映射 + 录棚级黑背景降噪（`voice_cloner.py`）**：
+  - 默认搭载 **`Qwen3-TTS-12Hz-0.6B-Base`**（仅 `2.34 GB`、99.5% 音色还原度、真人级自然呼吸停顿，复用 `create_voice_clone_prompt` 单次声纹编码与 `<work_dir>/line_cache/<sha256>.wav` 单句哈希缓存；同时保留 `--engine f5tts` 兼容备用）；
+  - **两阶段多音字自动判音映射（`Qwen3PolyphoneResolver`）**：阶段 1 优先读取显式 `字[pinyin]` 并结合 80+ 计算机/机器学习高频多音词库自动语境判音（`五行/去重/弹出/作为/调节/调用/奇数` 等，零误伤 `运行/权重/为了`）；阶段 2 仅在送入 TTS 的内部文本无痕映射为同声调单音汉字（如 `行→航`、`重→崇`、`弹→谈`、`奇→基`），**画面字幕 `text` 与 `.srt` 100% 保持原字不泄漏**；
+  - **录棚级黑背景降噪防割裂（`denoise_studio_floor`）**：内置 `115 Hz` 低切 + 自适应 STFT 维纳底噪抑制 + `35ms` 余弦淡入淡出，彻底消除“一说话带微弱房间底噪、句间停顿骤断”的噪声门呼吸感。
 - **宽屏暗夜圆角算法原理动画引擎（`kind: "anim_html"` · `anim_renderer.py` + `anim_kit.js`）**：
   - 零 Node.js / Manim / LaTeX 重依赖，纯 Python + Windows 原生 Chrome/Edge CDP 确定性帧锁渲染，内置 3 秒 `--stills` 渲染前视觉自检；
   - 统一招牌视觉标准：极简白板大背景 + `1480×824` 暗夜圆角展示窗 + 1:1 全宽舞台 + 矢量 Marching Squares 平滑边界 + 放大版无斜纹动效重点卡片（入场弹性滑入+光波扩散+双音提示音，出场柔和滑出）+ `0.30s` 叠化衔接白板手绘速记结尾。
@@ -60,7 +60,7 @@
 flowchart LR
     A["极简输入<br/>PPTX + Word + 9秒干声<br/>(+按需静音录屏)"] --> B["export_ppt.py / inspect_video.py<br/>导出课件 & 排查录屏实测坐标"]
     B --> P["preflight_audit.py<br/>多音字 / 英文陷阱 / 同步 / ROI 一键体检"]
-    P --> C["voice_cloner.py<br/>F5-TTS 本地克隆 + 单句哈希缓存"]
+    P --> C["voice_cloner.py<br/>Qwen3-TTS 本地克隆 + 两阶段多音字判音<br/>+ 维纳黑背景降噪 + 单句缓存"]
     C --> D{"课程类型分流"}
     D -->|"命令行 / 代码课<br/>(0 录屏)"| E["compose_auto.py<br/>完整源码滚动 + 终端动画<br/>+ match_highlights 零偏移"]
     D -->|"软件 / IDE 实操课<br/>(静音录屏)"| F["compose_v2.py<br/>真1.0x锁步 + 缓动聚光 + 波纹<br/>+ 叠化转场 + 白板手绘结尾"]
@@ -109,12 +109,12 @@ python scripts/export_ppt.py ./slides.pptx ./assets/ppt 1,2,3,4
 # 1. 渲染前一键体检（拦截多音字、短英文误读、字幕泄露与 ROI 漂移）
 python scripts/preflight_audit.py --script ./my_course.json
 
-# 2. 本地克隆配音（内置单句内容哈希缓存，改单句仅需 ~3s）
+# 2. 本地克隆配音（默认 Qwen3-TTS + 两阶段多音字自动判音 + 维纳黑背景降噪 + 单句缓存）
 python scripts/voice_cloner.py \
+  --engine qwen3 \
   --script ./my_course.json \
   --work-dir ./work_demo \
-  --reuse-ref ./my_voice_9s.wav \
-  --speed 0.96 --sent-pause 0.45 --sec-pause 0.75
+  --reuse-ref ./my_voice_9s.wav
 
 # 3. 核对音画同步
 python scripts/preflight_audit.py --script ./my_course.json --manifest ./work_demo/blocks_manifest.json --no-roi
